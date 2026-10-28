@@ -44,6 +44,7 @@ class DispatchOrderServiceTest {
     @Mock DispatchOrderEvaluationMapper evaluationMapper;
     @Mock DispatchVehicleAssignmentMapper assignmentMapper;
     @Mock DispatchAccidentVehicleMapper accidentVehicleMapper;
+    @Mock AccidentVehicleClaimService claimService;
     @Mock com.example.backend.support.SceneVehicleAssembler sceneVehicleAssembler;
     @InjectMocks DispatchOrderService service;
 
@@ -1032,5 +1033,54 @@ class DispatchOrderServiceTest {
         assertEquals(1, overview.getAccidents().size());
         assertEquals(9L, overview.getAccidents().get(0).getId());
         assertEquals("南湖大道", overview.getAccidents().get(0).getAccidentAddress());
+    }
+
+    @Test
+    void completeBlockedWhenAccidentVehicleUnhandled() {
+        DispatchOrder order = new DispatchOrder();
+        order.setId(1L);
+        order.setStatus("DISPATCHED");
+        when(dispatchOrderMapper.findById(1L)).thenReturn(order);
+        doThrow(new RuntimeException("还有 1 辆事故车未处理：浙F666551"))
+                .when(claimService).requireAllHandled(1L);
+
+        RuntimeException ex = assertThrows(RuntimeException.class, () -> service.complete(1L));
+        assertTrue(ex.getMessage().contains("未处理"));
+    }
+
+    @Test
+    void completeAllowedWhenAllAccidentVehiclesHandled() {
+        DispatchOrder order = new DispatchOrder();
+        order.setId(1L);
+        order.setStatus("DISPATCHED");
+        DispatchVehicleAssignment a = new DispatchVehicleAssignment();
+        a.setId(50L);
+        a.setStatus("COMPLETED");
+        when(dispatchOrderMapper.findById(1L)).thenReturn(order);
+        when(assignmentMapper.findByOrderId(1L)).thenReturn(List.of(a));
+
+        assertDoesNotThrow(() -> service.complete(1L));
+        verify(dispatchOrderMapper).update(order);
+    }
+
+    @Test
+    void rejectReleasesClaimsOfAssignment() {
+        DispatchOrder order = new DispatchOrder();
+        order.setId(1L);
+        order.setStatus("DISPATCHED");
+        DispatchVehicleAssignment a = new DispatchVehicleAssignment();
+        a.setId(50L);
+        a.setDispatchOrderId(1L);
+        a.setVehicleId(5L);
+        a.setRescuerId(9L);
+        a.setStatus("ACCEPTED");
+        when(dispatchOrderMapper.findById(1L)).thenReturn(order);
+        when(assignmentMapper.findByOrderIdAndRescuerId(1L, 9L)).thenReturn(a);
+        when(assignmentMapper.findByOrderId(1L)).thenReturn(List.of(a));
+        when(assignmentMapper.countActiveByVehicleId(5L)).thenReturn(0);
+
+        service.reject(1L, 9L, "车辆故障");
+
+        verify(claimService).releaseAllByAssignment(1L, 50L);
     }
 }

@@ -73,6 +73,9 @@ public class DispatchOrderService {
     @Autowired
     private com.example.backend.support.SceneVehicleAssembler sceneVehicleAssembler;
 
+    @Autowired
+    private AccidentVehicleClaimService claimService;
+
     public DispatchOrder findById(Long id) {
         DispatchOrder order = dispatchOrderMapper.findById(id);
         if (order != null) {
@@ -428,6 +431,7 @@ public class DispatchOrderService {
         a.setRejectReason(reason.trim());
         assignmentMapper.update(a);
         refreshOrderStatus(orderId);
+        claimService.releaseAllByAssignment(orderId, a.getId());
         releaseVehicleIfUnused(vehicleId);
     }
 
@@ -473,6 +477,7 @@ public class DispatchOrderService {
     @Transactional
     public void complete(Long orderId) {
         requireOrder(orderId);
+        claimService.requireAllHandled(orderId);
         List<DispatchVehicleAssignment> list = assignmentMapper.findByOrderId(orderId);
         boolean anyActive = list.stream()
                 .anyMatch(a -> "DISPATCHED".equals(a.getStatus()) || "ACCEPTED".equals(a.getStatus()));
@@ -491,6 +496,7 @@ public class DispatchOrderService {
     public void complete(Long orderId, Long rescuerId) {
         requireOrder(orderId);
         DispatchVehicleAssignment a = requireAssignmentForRescuer(orderId, rescuerId);
+        claimService.requireAllHandledBy(orderId, a.getId());
         if ("ACCEPTED".equals(a.getStatus())) {
             if (a.getCheckedInAt() == null) {
                 throw new RuntimeException("请先签到再完成");
@@ -622,6 +628,7 @@ public class DispatchOrderService {
     private void enrich(DispatchOrder order) {
         List<DispatchAccidentVehicle> accidentVehicles = accidentVehicleMapper.findByOrderId(order.getId());
         order.setAccidentVehicles(accidentVehicles == null ? List.of() : accidentVehicles);
+        claimService.decorate(order.getId(), order.getAccidentVehicles());
 
         List<DispatchVehicleAssignment> assignments = assignmentMapper.findByOrderId(order.getId());
         if (assignments == null) {
