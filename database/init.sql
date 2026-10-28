@@ -167,6 +167,10 @@ CREATE TABLE `dispatch_accident_vehicle` (
   `id` BIGINT NOT NULL AUTO_INCREMENT,
   `dispatch_order_id` BIGINT NOT NULL,
   `sort_order` INT NOT NULL DEFAULT 0,
+  `handle_assignment_id` BIGINT DEFAULT NULL COMMENT '认领该车的派车记录 dispatch_vehicle_assignment.id',
+  `handle_status` VARCHAR(16) NOT NULL DEFAULT 'PENDING' COMMENT 'PENDING/HANDLING/DONE/SELF_LEFT',
+  `claimed_at` DATETIME DEFAULT NULL COMMENT '认领时刻',
+  `handle_remark` VARCHAR(200) DEFAULT NULL COMMENT '免拖原因或改派说明',
   `plate_no` VARCHAR(20) NOT NULL,
   `vehicle_type_id` BIGINT DEFAULT NULL,
   `vehicle_type_name` VARCHAR(50) DEFAULT NULL,
@@ -176,7 +180,9 @@ CREATE TABLE `dispatch_accident_vehicle` (
   `update_time` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   KEY `idx_order_id` (`dispatch_order_id`),
-  KEY `idx_plate_no` (`plate_no`)
+  KEY `idx_plate_no` (`plate_no`),
+  KEY `idx_order_handle` (`dispatch_order_id`, `handle_status`),
+  KEY `idx_handle_assignment` (`handle_assignment_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='工单事故车辆';
 
 CREATE TABLE `accident_vehicle_type` (
@@ -468,7 +474,8 @@ INSERT INTO `permission` (`id`, `permission_name`, `permission_code`, `permissio
 (73, '字典查询', 'dict:query', 'BUTTON', 72, 1),
 (74, '字典新增', 'dict:add', 'BUTTON', 72, 2),
 (75, '字典编辑', 'dict:edit', 'BUTTON', 72, 3),
-(76, '字典删除', 'dict:delete', 'BUTTON', 72, 4);
+(76, '字典删除', 'dict:delete', 'BUTTON', 72, 4),
+(77, '事故车认领', 'rescuer:claim', 'BUTTON', 53, 10);
 
 INSERT INTO `accident_vehicle_type` (`name`, `sort_order`, `status`) VALUES
 ('轿车', 1, 'ENABLED'),
@@ -507,7 +514,7 @@ SELECT 5, id FROM `permission` WHERE id BETWEEN 1 AND 15
    OR id IN (16, 17, 19)
    OR id BETWEEN 20 AND 66
    OR id IN (68, 69, 70, 71)
-   OR id BETWEEN 72 AND 76;
+   OR id BETWEEN 72 AND 77;
 
 -- DISPATCHER: user:query（排班选人）+ 派单 + 车辆 + 片区 + 排班（无 user:manage 菜单）
 INSERT INTO `role_permission` (`role_id`, `permission_id`)
@@ -517,10 +524,10 @@ SELECT 2, id FROM `permission` WHERE id = 2 OR id = 16 OR id BETWEEN 20 AND 41
 -- TRAFFIC_POLICE 拥有事故处理
 INSERT INTO `role_permission` (`role_id`, `permission_id`) VALUES (1, 17), (1, 68), (1, 69);
 
--- TOW_DRIVER 拥有救援执行 + 施救员移动端 53-62 + 位置上报 67 (rescuer:location)
+-- TOW_DRIVER 拥有救援执行 + 施救员移动端 53-62 + 位置上报 67 (rescuer:location) + 事故车认领 77 (rescuer:claim)
 INSERT INTO `role_permission` (`role_id`, `permission_id`) VALUES (3, 18);
 INSERT INTO `role_permission` (`role_id`, `permission_id`)
-SELECT 3, id FROM `permission` WHERE id BETWEEN 53 AND 62 OR id = 67;
+SELECT 3, id FROM `permission` WHERE id BETWEEN 53 AND 62 OR id = 67 OR id = 77;
 
 -- PARKING_ADMIN 拥有停车场与扣留车辆管理（扣留入库 48 已移至救援员移动端）
 INSERT INTO `role_permission` (`role_id`, `permission_id`)
