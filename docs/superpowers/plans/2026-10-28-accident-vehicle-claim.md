@@ -2112,9 +2112,37 @@ function claimBadgeClass(status) {
   return 'badge-muted'
 }
 
+/**
+ * 看板可选派车：仅 DISPATCHED / ACCEPTED 可被后端接受
+ * （REJECTED / ABORTED / COMPLETED 会被拒绝：当前派车状态不可操作）。
+ */
+const operableAssignments = computed(() =>
+  (order.value?.assignments || []).filter(
+    (a) => a && (a.status === 'DISPATCHED' || a.status === 'ACCEPTED')
+  )
+)
+
+/**
+ * 看板可操作判定：待认领（无人认领）或处理中。
+ * 不能只看 `!handleAssignmentId`——自行驶离 / 已拖离同样没有持有人。
+ */
+function claimActionable(av) {
+  if (!av) return false
+  if (av.handleStatus === 'HANDLING') return true
+  return av.handleStatus === 'PENDING' && !av.handleAssignmentId
+}
+
+/** 中止/已完成工单只读，看板不出写操作（避免对终态工单发起写入）。 */
+const claimBoardEditable = computed(() =>
+  ['PENDING', 'DISPATCHED', 'ACCEPTED'].includes(order.value?.status)
+)
+
 const unhandledCount = computed(() =>
   displayAccidentVehicles.value.filter(
-    (av) => av.handleStatus !== 'DONE' && av.handleStatus !== 'SELF_LEFT'
+    (av) =>
+      Boolean(av.id) &&
+      av.handleStatus !== 'DONE' &&
+      av.handleStatus !== 'SELF_LEFT'
   ).length
 )
 
@@ -2122,13 +2150,13 @@ async function onReassign(av) {
   const assignmentId = claimSelection[av.id]
   if (!assignmentId) return
   claimActing.value = av.id
-  actionError.value = ''
+  claimError.value = ''
   try {
     await reassignAccidentVehicle(id.value, av.id, assignmentId)
     claimSelection[av.id] = ''
     await loadOrder()
   } catch (e) {
-    actionError.value = e.response?.data?.message || e.message || '改派失败'
+    claimError.value = e.response?.data?.message || e.message || '改派失败'
   } finally {
     claimActing.value = null
   }
@@ -2136,12 +2164,32 @@ async function onReassign(av) {
 
 async function onForceRelease(av) {
   claimActing.value = av.id
-  actionError.value = ''
+  claimError.value = ''
   try {
     await releaseAccidentVehicle(id.value, av.id)
     await loadOrder()
   } catch (e) {
-    actionError.value = e.response?.data?.message || e.message || '释放失败'
+    claimError.value = e.response?.data?.message || e.message || '释放失败'
+  } finally {
+    claimActing.value = null
+  }
+}
+
+/** 调度员标记免拖（自行驶离）：原因必填。 */
+async function onSelfLeft(av) {
+  const input = window.prompt('请填写免拖原因（车主自行驶离）')
+  const remark = (input || '').trim()
+  if (!remark) {
+    claimError.value = '请填写免拖原因'
+    return
+  }
+  claimActing.value = av.id
+  claimError.value = ''
+  try {
+    await markAccidentVehicleSelfLeft(id.value, av.id, remark)
+    await loadOrder()
+  } catch (e) {
+    claimError.value = e.response?.data?.message || e.message || '免拖失败'
   } finally {
     claimActing.value = null
   }

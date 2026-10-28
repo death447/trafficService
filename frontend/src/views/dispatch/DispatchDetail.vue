@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <div class="page">
     <div class="page-header">
       <div>
@@ -110,7 +110,7 @@
                     </span>
                   </li>
                 </ul>
-                <div v-if="actionError" class="error">{{ actionError }}</div>
+                <div v-if="claimError" class="error">{{ claimError }}</div>
               </div>
               <div>
                 <span class="label">调度员</span>
@@ -568,6 +568,7 @@ const savingEdit = ref(false)
 const editError = ref('')
 const previewSrc = ref('')
 const claimSelection = reactive({})
+const claimError = ref('')
 const claimActing = ref(null)
 
 const displayAccidentVehicles = computed(() => {
@@ -749,13 +750,13 @@ async function onReassign(av) {
   const assignmentId = claimSelection[av.id]
   if (!assignmentId) return
   claimActing.value = av.id
-  actionError.value = ''
+  claimError.value = ''
   try {
     await reassignAccidentVehicle(id.value, av.id, assignmentId)
     claimSelection[av.id] = ''
     await loadOrder()
   } catch (e) {
-    actionError.value = e.response?.data?.message || e.message || '改派失败'
+    claimError.value = e.response?.data?.message || e.message || '改派失败'
   } finally {
     claimActing.value = null
   }
@@ -763,12 +764,12 @@ async function onReassign(av) {
 
 async function onForceRelease(av) {
   claimActing.value = av.id
-  actionError.value = ''
+  claimError.value = ''
   try {
     await releaseAccidentVehicle(id.value, av.id)
     await loadOrder()
   } catch (e) {
-    actionError.value = e.response?.data?.message || e.message || '释放失败'
+    claimError.value = e.response?.data?.message || e.message || '释放失败'
   } finally {
     claimActing.value = null
   }
@@ -778,14 +779,17 @@ async function onForceRelease(av) {
 async function onSelfLeft(av) {
   const input = window.prompt('请填写免拖原因（车主自行驶离）')
   const remark = (input || '').trim()
-  if (!remark) return
+  if (!remark) {
+    claimError.value = '请填写免拖原因'
+    return
+  }
   claimActing.value = av.id
-  actionError.value = ''
+  claimError.value = ''
   try {
     await markAccidentVehicleSelfLeft(id.value, av.id, remark)
     await loadOrder()
   } catch (e) {
-    actionError.value = e.response?.data?.message || e.message || '免拖失败'
+    claimError.value = e.response?.data?.message || e.message || '免拖失败'
   } finally {
     claimActing.value = null
   }

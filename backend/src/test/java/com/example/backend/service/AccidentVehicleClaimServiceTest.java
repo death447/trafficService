@@ -318,4 +318,15 @@ class AccidentVehicleClaimServiceTest {
         assertTrue(ex.getMessage().contains("不能改派"));
         verify(accidentVehicleMapper, never()).forceAssign(anyLong(), anyLong(), anyLong());
     }
+
+    @Test
+    void reassignRejectsAssignmentFromAnotherOrder() {
+        DispatchVehicleAssignment foreign = assignment(60L, "ACCEPTED", false);
+        foreign.setDispatchOrderId(2L);
+        when(assignmentMapper.findById(60L)).thenReturn(foreign);
+
+        assertThrows(RuntimeException.class, () -> service.reassign(1L, 12L, 60L));
+
+        verify(accidentVehicleMapper, never()).forceAssign(anyLong(), anyLong(), anyLong());
+    }
 }
