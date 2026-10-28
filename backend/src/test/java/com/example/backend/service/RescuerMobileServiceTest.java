@@ -662,15 +662,17 @@ class RescuerMobileServiceTest {
         order.setId(1L);
         when(dispatchOrderMapper.findById(1L)).thenReturn(order);
         when(assignmentMapper.findByOrderIdAndRescuerId(1L, 9L)).thenReturn(assignment("ACCEPTED"));
+        // 认领规则由 AccidentVehicleClaimService 统一给出，这里钉住真实文案与顺序：
+        // requireClaimedBy 必须在落盘之前抛出，文件与媒体记录都不应产生。
         when(claimService.requireClaimedBy(1L, 999L, 50L))
-                .thenThrow(new RuntimeException("事故车辆不属于该工单"));
+                .thenThrow(new RuntimeException("请先认领该事故车：浙F765531"));
 
         MockMultipartFile file = new MockMultipartFile("file", "a.jpg", "image/jpeg", new byte[]{1, 2, 3});
 
         RuntimeException ex = assertThrows(RuntimeException.class,
                 () -> service.addMedia(9L, 1L, "DAMAGE", 999L, file));
 
-        assertEquals("事故车辆不属于该工单", ex.getMessage());
+        assertEquals("请先认领该事故车：浙F765531", ex.getMessage());
         verifyNoInteractions(fileStorageService);
         verify(mediaMapper, never()).insert(any());
     }
@@ -713,6 +715,49 @@ class RescuerMobileServiceTest {
     }
 
     @Test
+    void taskDetailExposesAssignmentIdAndDecoratedClaims() {
+        DispatchOrder order = new DispatchOrder();
+        order.setId(1L);
+        when(dispatchOrderMapper.findById(1L)).thenReturn(order);
+        when(assignmentMapper.findByOrderIdAndRescuerId(1L, 9L)).thenReturn(assignment("ACCEPTED"));
+
+        DispatchAccidentVehicle claimed = new DispatchAccidentVehicle();
+        claimed.setId(12L);
+        claimed.setDispatchOrderId(1L);
+        claimed.setPlateNo("浙F765531");
+        claimed.setHandleStatus(AccidentVehicleClaimService.PENDING);
+        List<DispatchAccidentVehicle> vehicles = List.of(claimed);
+        when(accidentVehicleMapper.findByOrderId(1L)).thenReturn(vehicles);
+        // decorate 是 void 且原地填充：handleStatus/handleAssignmentId 来自事故车行，
+        // 车牌与施救员姓名由已认领的派车记录补齐。
+        doAnswer(inv -> {
+            List<DispatchAccidentVehicle> rows = inv.getArgument(1);
+            for (DispatchAccidentVehicle row : rows) {
+                row.setHandleStatus(AccidentVehicleClaimService.HANDLING);
+                row.setHandleAssignmentId(50L);
+                row.setHandleVehiclePlate("浙F765531");
+                row.setHandleRescuerName("张师傅");
+            }
+            return null;
+        }).when(claimService).decorate(eq(1L), same(vehicles));
+
+        var detail = service.getTask(9L, 1L);
+
+        assertEquals(50L, detail.getAssignmentId());
+        assertNotNull(detail.getOrder());
+        List<DispatchAccidentVehicle> exposed = detail.getOrder().getAccidentVehicles();
+        assertEquals(1, exposed.size());
+        DispatchAccidentVehicle entry = exposed.get(0);
+        assertEquals(12L, entry.getId());
+        assertEquals(AccidentVehicleClaimService.HANDLING, entry.getHandleStatus());
+        assertEquals(50L, entry.getHandleAssignmentId());
+        assertEquals("浙F765531", entry.getHandleVehiclePlate());
+        assertEquals("张师傅", entry.getHandleRescuerName());
+        // 装饰必须作用在 mapper 取回的同一份列表上，否则详情里看不到认领人信息。
+        verify(claimService).decorate(eq(1L), same(vehicles));
+    }
+
+    @Test
     void saveSceneRejectsUnclaimedAccidentVehicle() {
         DispatchOrder order = new DispatchOrder();
         order.setId(1L);
@@ -739,6 +784,7 @@ class RescuerMobileServiceTest {
         RuntimeException ex = assertThrows(RuntimeException.class,
                 () -> service.saveScene(9L, 1L, req));
         assertTrue(ex.getMessage().contains("认领"));
+        verify(sceneVehicleMapper, never()).deleteByOrderAndAccidentVehicleIds(any(), any());
         verify(sceneVehicleMapper, never()).insert(any());
     }
 
@@ -865,6 +911,8 @@ class RescuerMobileServiceTest {
         RuntimeException ex = assertThrows(RuntimeException.class,
                 () -> service.addMedia(9L, 1L, "DAMAGE", 12L, file));
         assertTrue(ex.getMessage().contains("认领"));
+        // 真正的“没有上传文件”证据：存储层零交互，而不只是没有落库记录。
+        verifyNoInteractions(fileStorageService);
         verify(mediaMapper, never()).insert(any());
     }
 
