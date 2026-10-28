@@ -105,7 +105,7 @@ public class AccidentVehicleClaimService {
                 remark == null || remark.isBlank() ? "调度员释放" : remark.trim());
     }
 
-    /** 调度员强制改派：仅处理中的车辆。 */
+    /** 调度员强制指派 / 改派：待认领（无人认领）或处理中的车辆。 */
     @Transactional
     public void reassign(Long orderId, Long accidentVehicleId, Long toAssignmentId) {
         requireAssignment(orderId, toAssignmentId, false);
@@ -114,7 +114,7 @@ public class AccidentVehicleClaimService {
             throw new RuntimeException("事故车已完成，不能改派：" + av.getPlateNo());
         }
         if (accidentVehicleMapper.forceAssign(orderId, accidentVehicleId, toAssignmentId) == 0) {
-            throw new RuntimeException("改派失败，仅处理中的事故车可改派：" + av.getPlateNo());
+            throw new RuntimeException("改派失败，仅待认领或处理中的事故车可改派：" + av.getPlateNo());
         }
     }
 

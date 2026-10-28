@@ -74,34 +74,43 @@
                       </template>
                       <template v-else>—</template>
                     </span>
-                    <span v-if="av.id" class="claim-actions" @click.stop>
+                    <span v-if="av.claimedAt" class="claim-time">{{ formatTime(av.claimedAt) }}</span>
+                    <span v-if="av.id && claimActionable(av)" class="claim-actions" @click.stop>
                       <select
-                        v-if="!av.handleAssignmentId"
                         v-model="claimSelection[av.id]"
-                        :disabled="!order.assignments?.length"
+                        :disabled="!operableAssignments.length"
                       >
                         <option value="">选择救援车辆</option>
-                        <option v-for="a in order.assignments" :key="a.id" :value="a.id">
+                        <option v-for="a in operableAssignments" :key="a.id" :value="a.id">
                           {{ a.vehiclePlate || a.vehicleId }}
                         </option>
                       </select>
                       <button
-                        v-if="!av.handleAssignmentId"
+                        v-auth="'dispatch:dispatch'"
                         type="button"
                         class="secondary"
-                        :disabled="!claimSelection[av.id] || claimActing === av.id"
+                        :disabled="!claimSelection[av.id] || !operableAssignments.length || claimActing === av.id"
                         @click="onReassign(av)"
-                      >指定</button>
+                      >{{ av.handleAssignmentId ? '改派' : '指定' }}</button>
                       <button
-                        v-else-if="av.handleStatus === 'HANDLING'"
+                        v-if="av.handleStatus === 'HANDLING'"
+                        v-auth="'dispatch:dispatch'"
                         type="button"
                         class="secondary"
                         :disabled="claimActing === av.id"
                         @click="onForceRelease(av)"
                       >释放</button>
+                      <button
+                        v-auth="'dispatch:edit'"
+                        type="button"
+                        class="secondary"
+                        :disabled="claimActing === av.id"
+                        @click="onSelfLeft(av)"
+                      >免拖</button>
                     </span>
                   </li>
                 </ul>
+                <div v-if="actionError" class="error">{{ actionError }}</div>
               </div>
               <div>
                 <span class="label">调度员</span>
@@ -525,7 +534,8 @@ import {
   completeDispatch,
   abortDispatch,
   reassignAccidentVehicle,
-  releaseAccidentVehicle
+  releaseAccidentVehicle,
+  markAccidentVehicleSelfLeft
 } from '../../api/dispatch'
 import { nearbyVehicles, listVehicles, getVehicle } from '../../api/vehicle'
 import { listEnabledVehicleTypes } from '../../api/vehicleType'
@@ -701,9 +711,32 @@ function claimBadgeClass(status) {
   return 'badge-muted'
 }
 
+/**
+ * 看板可选派车：仅 DISPATCHED / ACCEPTED 可被后端接受
+ * （REJECTED / ABORTED / COMPLETED 会被拒绝：当前派车状态不可操作）。
+ */
+const operableAssignments = computed(() =>
+  (order.value?.assignments || []).filter(
+    (a) => a && (a.status === 'DISPATCHED' || a.status === 'ACCEPTED')
+  )
+)
+
+/**
+ * 看板可操作判定：待认领（无人认领）或处理中。
+ * 不能只看 `!handleAssignmentId`——自行驶离 / 已拖离同样没有持有人。
+ */
+function claimActionable(av) {
+  if (!av) return false
+  if (av.handleStatus === 'HANDLING') return true
+  return av.handleStatus === 'PENDING' && !av.handleAssignmentId
+}
+
 const unhandledCount = computed(() =>
   displayAccidentVehicles.value.filter(
-    (av) => av.handleStatus !== 'DONE' && av.handleStatus !== 'SELF_LEFT'
+    (av) =>
+      Boolean(av.id) &&
+      av.handleStatus !== 'DONE' &&
+      av.handleStatus !== 'SELF_LEFT'
   ).length
 )
 
@@ -731,6 +764,23 @@ async function onForceRelease(av) {
     await loadOrder()
   } catch (e) {
     actionError.value = e.response?.data?.message || e.message || '释放失败'
+  } finally {
+    claimActing.value = null
+  }
+}
+
+/** 调度员标记免拖（自行驶离）：原因必填。 */
+async function onSelfLeft(av) {
+  const input = window.prompt('请填写免拖原因（车主自行驶离）')
+  const remark = (input || '').trim()
+  if (!remark) return
+  claimActing.value = av.id
+  actionError.value = ''
+  try {
+    await markAccidentVehicleSelfLeft(id.value, av.id, remark)
+    await loadOrder()
+  } catch (e) {
+    actionError.value = e.response?.data?.message || e.message || '免拖失败'
   } finally {
     claimActing.value = null
   }
@@ -1726,6 +1776,12 @@ onBeforeUnmount(() => {
 .claim-owner {
   color: var(--text-secondary);
   font-size: 0.8rem;
+}
+
+.claim-time {
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+  opacity: 0.85;
 }
 
 .claim-actions {

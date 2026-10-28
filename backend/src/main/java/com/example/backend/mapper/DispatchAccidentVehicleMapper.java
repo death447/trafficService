@@ -51,10 +51,14 @@ public interface DispatchAccidentVehicleMapper {
             + "AND handle_status = 'HANDLING'")
     int releaseAllByAssignment(@Param("orderId") Long orderId, @Param("assignmentId") Long assignmentId);
 
-    /** 调度员强制改派（无视当前归属，仅用于未终态车辆）。 */
+    /**
+     * 调度员强制指派 / 改派（无视当前归属，仅用于未终态车辆）。
+     * PENDING（无人认领）也可由调度员直接指定，指定后即变为 HANDLING。
+     */
     @Update("UPDATE dispatch_accident_vehicle "
             + "SET handle_assignment_id = #{assignmentId}, handle_status = 'HANDLING', claimed_at = NOW() "
-            + "WHERE id = #{id} AND dispatch_order_id = #{orderId} AND handle_status = 'HANDLING'")
+            + "WHERE id = #{id} AND dispatch_order_id = #{orderId} "
+            + "AND handle_status IN ('PENDING', 'HANDLING')")
     int forceAssign(@Param("orderId") Long orderId,
                     @Param("id") Long id,
                     @Param("assignmentId") Long assignmentId);

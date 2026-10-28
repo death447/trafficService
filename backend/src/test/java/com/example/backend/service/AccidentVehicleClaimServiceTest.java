@@ -296,4 +296,26 @@ class AccidentVehicleClaimServiceTest {
         assertTrue(ex.getMessage().contains("请先认领该事故车"));
         verify(accidentVehicleMapper, never()).updateHandleStatus(anyLong(), anyString(), any());
     }
+
+    @Test
+    void reassignAssignsPendingVehicle() {
+        when(assignmentMapper.findById(60L)).thenReturn(assignment(60L, "ACCEPTED", false));
+        when(accidentVehicleMapper.findById(12L)).thenReturn(vehicle(12L, "浙F765531", "PENDING", null));
+        when(accidentVehicleMapper.forceAssign(1L, 12L, 60L)).thenReturn(1);
+
+        assertDoesNotThrow(() -> service.reassign(1L, 12L, 60L));
+
+        verify(accidentVehicleMapper).forceAssign(1L, 12L, 60L);
+    }
+
+    @Test
+    void reassignRejectsTerminalVehicle() {
+        when(assignmentMapper.findById(60L)).thenReturn(assignment(60L, "ACCEPTED", false));
+        when(accidentVehicleMapper.findById(12L)).thenReturn(vehicle(12L, "浙F765531", "DONE", 50L));
+
+        RuntimeException ex = assertThrows(RuntimeException.class, () -> service.reassign(1L, 12L, 60L));
+
+        assertTrue(ex.getMessage().contains("不能改派"));
+        verify(accidentVehicleMapper, never()).forceAssign(anyLong(), anyLong(), anyLong());
+    }
 }
