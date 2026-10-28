@@ -45,6 +45,7 @@
           <view v-if="accidentVehicles.length" class="hint">
             工单事故车：{{ accidentPlates }}
           </view>
+          <view v-else class="hint">请先在任务详情认领事故车</view>
         </view>
         <view class="field">
           <view class="field-label">厂牌型号</view>
@@ -360,7 +361,11 @@ async function loadTask() {
   try {
     const res = await getTask(id.value)
     const o = res.data?.order || null
-    accidentVehicles.value = o?.accidentVehicles || []
+    const allAccidentVehicles = o?.accidentVehicles || []
+    const aid = res.data?.assignmentId ?? null
+    accidentVehicles.value = allAccidentVehicles.length
+      ? allAccidentVehicles.filter((v) => v.handleAssignmentId === aid)
+      : []
     if (accidentVehicles.value.length) applyVehicle(accidentVehicles.value[0])
     if (o?.accidentAddress && !form.rescueAddress) form.rescueAddress = o.accidentAddress
     await loadDamage()

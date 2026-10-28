@@ -106,7 +106,8 @@ async function load() {
         medias: row.medias || []
       }))
     } else if (accidentVehicles.length) {
-      vehicles.value = accidentVehicles.map((av, i) => ({
+      const mine = accidentVehicles.filter((av) => av.handleAssignmentId === (data.assignmentId ?? null))
+      vehicles.value = mine.map((av, i) => ({
         key: `av-${av.id ?? i}`,
         accidentVehicleId: av.id ?? null,
         plateNo: av.plateNo || '',
@@ -114,6 +115,9 @@ async function load() {
         damageDesc: i === 0 ? fr?.damageDesc || '' : '',
         medias: damageMedias.filter((m) => m.accidentVehicleId && m.accidentVehicleId === av.id)
       }))
+      if (!vehicles.value.length) {
+        uni.showToast({ title: '请先认领事故车', icon: 'none' })
+      }
     } else {
       vehicles.value = [
         {

@@ -75,6 +75,35 @@ export function completeTask(id) {
   return request({ url: `${PREFIX}/tasks/${id}/complete`, method: 'POST' })
 }
 
+export function claimAccidentVehicle(orderId, avId) {
+  return request({
+    url: `${PREFIX}/tasks/${orderId}/accident-vehicles/${avId}/claim`,
+    method: 'POST'
+  })
+}
+
+export function releaseAccidentVehicle(orderId, avId) {
+  return request({
+    url: `${PREFIX}/tasks/${orderId}/accident-vehicles/${avId}/release`,
+    method: 'POST'
+  })
+}
+
+export function markAccidentVehicleDone(orderId, avId) {
+  return request({
+    url: `${PREFIX}/tasks/${orderId}/accident-vehicles/${avId}/done`,
+    method: 'POST'
+  })
+}
+
+export function markAccidentVehicleSelfLeft(orderId, avId, remark) {
+  return request({
+    url: `${PREFIX}/tasks/${orderId}/accident-vehicles/${avId}/self-left`,
+    method: 'POST',
+    data: { remark }
+  })
+}
+
 export function listRescuerParkingLots() {
   return request({ url: `${PREFIX}/parking-lots` })
 }

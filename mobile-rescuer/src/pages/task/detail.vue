@@ -8,16 +8,48 @@
       <view class="line">事故地址：{{ order.accidentAddress || '-' }}</view>
       <view class="line">救援事由：{{ order.rescueReason || '-' }}</view>
       <view class="section-title" style="margin-top: 8px">事故车辆</view>
-      <view
-        v-for="(av, idx) in accidentVehicleRows"
-        :key="av.id || idx"
-        class="line"
-      >
-        {{ av.plateNo || '-' }}
-        · {{ av.vehicleTypeName || '未选车型' }}
-        · {{ av.partyName || '-' }}
-        · {{ av.partyPhone || '-' }}
-      </view>
+
+      <template v-if="hasAccidentVehicleRows">
+        <template v-if="myAccidentVehicles.length">
+          <view class="claim-group">我负责的</view>
+          <view v-for="av in myAccidentVehicles" :key="'my-' + av.id" class="line">
+            {{ av.plateNo || '-' }}
+            · {{ av.vehicleTypeName || '未选车型' }}
+            · {{ handleStatusText(av.handleStatus) }}
+            · {{ av.partyName || '-' }}
+          </view>
+        </template>
+        <view v-else class="line muted">尚未认领事故车</view>
+
+        <template v-if="claimableVehicles.length">
+          <view class="claim-group">待认领</view>
+          <view v-for="av in claimableVehicles" :key="'todo-' + av.id" class="line claim-row">
+            <text class="claim-plate">{{ av.plateNo || '-' }}</text>
+            <text class="claim-type">{{ av.vehicleTypeName || '未选车型' }}</text>
+            <button
+              class="claim-btn"
+              size="mini"
+              :disabled="!canClaim || claiming === av.id"
+              @click="onClaim(av)"
+            >{{ claiming === av.id ? '认领中…' : '认领' }}</button>
+          </view>
+          <view v-if="!canClaim" class="line muted">签到后可认领事故车</view>
+        </template>
+
+        <template v-if="othersAccidentVehicles.length">
+          <view class="claim-group">他人已处理</view>
+          <view
+            v-for="av in othersAccidentVehicles"
+            :key="'other-' + av.id"
+            class="line muted"
+          >
+            {{ av.plateNo || '-' }}
+            · {{ handleStatusText(av.handleStatus) }}
+            <text v-if="av.handleVehiclePlate">（{{ av.handleVehiclePlate }}）</text>
+          </view>
+        </template>
+      </template>
+      <view v-else class="line muted">暂无事故车</view>
       <view class="line muted" v-if="order.checkedInAt">
         已签到（{{ order.checkinMode }}）{{ order.checkedInAt }}
       </view>
@@ -190,6 +222,7 @@ import {
   rejectTask,
   checkinTask,
   completeTask,
+  claimAccidentVehicle,
   listMedia
 } from '../../api/rescuer'
 import { mediaUrl } from '../../utils/request'
@@ -238,6 +271,67 @@ const accidentVehicleRows = computed(() => {
   }
   return [{ plateNo: '-', vehicleTypeName: '-', partyName: '-', partyPhone: '-' }]
 })
+
+const assignmentId = ref(null)
+const claiming = ref(null)
+
+const hasAccidentVehicleRows = computed(() => (order.value?.accidentVehicles || []).length > 0)
+
+const canClaim = computed(() => !!order.value?.checkedInAt)
+
+const myAccidentVehicles = computed(() =>
+  (order.value?.accidentVehicles || []).filter(
+    (av) => assignmentId.value != null && av.handleAssignmentId === assignmentId.value
+  )
+)
+
+const claimableVehicles = computed(() =>
+  (order.value?.accidentVehicles || []).filter((av) => (av.handleStatus || 'PENDING') === 'PENDING')
+)
+
+const othersAccidentVehicles = computed(() => {
+  const mine = myAccidentVehicles.value
+  const free = claimableVehicles.value
+  return (order.value?.accidentVehicles || []).filter(
+    (av) => !mine.includes(av) && !free.includes(av)
+  )
+})
+
+function handleStatusText(status) {
+  const map = {
+    PENDING: '待认领',
+    HANDLING: '处理中',
+    DONE: '已拖离',
+    SELF_LEFT: '自行驶离'
+  }
+  return map[status] || '-'
+}
+
+async function onClaim(av) {
+  if (!canClaim.value) {
+    uni.showToast({ title: '请先签到', icon: 'none' })
+    return
+  }
+  const confirmed = await new Promise((resolve) => {
+    uni.showModal({
+      title: '认领事故车',
+      content: `确认认领 ${av.plateNo || '-'}？认领后其他施救员不可再操作该车。`,
+      success: (r) => resolve(!!r.confirm),
+      fail: () => resolve(false)
+    })
+  })
+  if (!confirmed) return
+  claiming.value = av.id
+  try {
+    await claimAccidentVehicle(id.value, av.id)
+    uni.showToast({ title: '认领成功', icon: 'none' })
+    await load()
+  } catch (e) {
+    uni.showToast({ title: e?.message || '认领失败', icon: 'none' })
+  } finally {
+    claiming.value = null
+  }
+}
 
 onLoad((q) => {
   if (!requirePageAccess('rescuer')) return
@@ -290,6 +384,7 @@ async function load({ silent = false } = {}) {
       sceneVehicles.value = res.data?.sceneVehicles || []
       evaluation.value = res.data?.evaluation || null
       assignedVehicle.value = res.data?.assignedVehicle || null
+      assignmentId.value = res.data?.assignmentId ?? null
       pollHint.value = ''
       updateMapHint()
       await nextTick()
@@ -309,6 +404,7 @@ async function load({ silent = false } = {}) {
     sceneVehicles.value = res.data?.sceneVehicles || []
     evaluation.value = res.data?.evaluation || null
     assignedVehicle.value = res.data?.assignedVehicle || null
+    assignmentId.value = res.data?.assignmentId ?? null
     const all = mediaRes.data || []
     damageMedias.value = all.filter((m) => m.bizType === 'DAMAGE')
     parkMedias.value = all.filter((m) => m.bizType === 'PARK')
@@ -753,5 +849,31 @@ async function onComplete() {
   height: 200rpx;
   border-radius: 12rpx;
   background: #eee;
+}
+.claim-group {
+  margin-top: 8px;
+  font-size: 12px;
+  color: #8a93a5;
+}
+
+.claim-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.claim-plate {
+  flex: 0 0 auto;
+}
+
+.claim-type {
+  flex: 1 1 auto;
+  color: #8a93a5;
+  font-size: 12px;
+}
+
+.claim-btn {
+  flex: 0 0 auto;
+  margin: 0;
 }
 </style>
