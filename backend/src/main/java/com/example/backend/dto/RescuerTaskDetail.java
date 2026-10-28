@@ -14,4 +14,6 @@ public class RescuerTaskDetail {
     private AssignedVehicleSnapshot assignedVehicle;
     private DispatchOrderEvaluation evaluation;
     private List<SceneVehicleVO> sceneVehicles;
+    /** 当前施救员在该工单上的派车记录 id，用于识别「我认领的事故车」。 */
+    private Long assignmentId;
 }

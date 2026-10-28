@@ -109,6 +109,9 @@ public class RescuerMobileService {
     @Autowired
     private SceneVehicleAssembler sceneVehicleAssembler;
 
+    @Autowired
+    private AccidentVehicleClaimService claimService;
+
     public List<DispatchOrder> listTasks(Long userId, String tab) {
         Set<String> statuses;
         if ("todo".equals(tab)) {
@@ -143,6 +146,7 @@ public class RescuerMobileService {
         projectAssignmentOntoOrder(order, assignment);
         var accidentVehicles = accidentVehicleMapper.findByOrderId(orderId);
         order.setAccidentVehicles(accidentVehicles == null ? List.of() : accidentVehicles);
+        claimService.decorate(orderId, order.getAccidentVehicles());
         RescuerTaskDetail detail = new RescuerTaskDetail();
         detail.setOrder(order);
         DispatchFieldRecord fr = fieldRecordMapper.findByAssignmentId(assignment.getId());
@@ -151,6 +155,7 @@ public class RescuerMobileService {
         }
         detail.setFieldRecord(fr);
         detail.setEvaluation(evaluationMapper.findByOrderId(orderId));
+        detail.setAssignmentId(assignment.getId());
         detail.setSceneVehicles(sceneVehicleAssembler.assemble(orderId));
         RescueVehicle vehicle = rescueVehicleMapper.findById(assignment.getVehicleId());
         if (vehicle != null) {
@@ -171,8 +176,16 @@ public class RescuerMobileService {
         DispatchFieldRecord record = getOrCreateRecord(orderId, assignment.getId());
         List<SceneVehicleItem> items = req == null ? null : req.getVehicles();
         if (items != null && !items.isEmpty()) {
-            validateSceneVehicles(orderId, items);
-            sceneVehicleMapper.deleteByOrderId(orderId);
+            validateSceneVehicles(orderId, items, assignment.getId());
+            List<Long> submittedIds = items.stream()
+                    .filter(java.util.Objects::nonNull)
+                    .map(SceneVehicleItem::getAccidentVehicleId)
+                    .filter(java.util.Objects::nonNull)
+                    .distinct()
+                    .collect(Collectors.toList());
+            if (!submittedIds.isEmpty()) {
+                sceneVehicleMapper.deleteByOrderAndAccidentVehicleIds(orderId, submittedIds);
+            }
             int order = 0;
             for (SceneVehicleItem item : items) {
                 if (item == null) {
@@ -206,7 +219,8 @@ public class RescuerMobileService {
         upsert(record);
     }
 
-    private void validateSceneVehicles(Long orderId, List<SceneVehicleItem> items) {        List<DispatchAccidentVehicle> vehicles = accidentVehicleMapper.findByOrderId(orderId);
+    private void validateSceneVehicles(Long orderId, List<SceneVehicleItem> items, Long assignmentId) {
+        List<DispatchAccidentVehicle> vehicles = accidentVehicleMapper.findByOrderId(orderId);
         if (vehicles == null || vehicles.isEmpty()) {
             return;
         }
@@ -214,13 +228,10 @@ public class RescuerMobileService {
             if (item == null) {
                 continue;
             }
-            String plate = trimToNull(item.getPlateNo());
-            if (plate == null) {
-                continue;
+            if (item.getAccidentVehicleId() == null) {
+                throw new RuntimeException("请选择事故车辆");
             }
-            if (!matchesAccidentVehicle(orderId, plate)) {
-                throw new RuntimeException("车牌与工单事故车不一致：" + plate);
-            }
+            claimService.requireClaimedBy(orderId, item.getAccidentVehicleId(), assignmentId);
         }
     }
 
@@ -258,9 +269,11 @@ public class RescuerMobileService {
         if (plate.isEmpty()) {
             throw new RuntimeException("车牌不能为空");
         }
-        if (!matchesAccidentVehicle(orderId, plate)) {
+        DispatchAccidentVehicle target = findAccidentVehicleByPlate(orderId, plate);
+        if (target == null) {
             throw new RuntimeException("车牌与工单事故车不一致");
         }
+        claimService.requireClaimedBy(orderId, target.getId(), assignment.getId());
         User user = userMapper.findById(userId);
         String rescuerName = null;
         if (user != null) {
@@ -276,6 +289,7 @@ public class RescuerMobileService {
         record.setParkAddress(buildParkAddress(req));
         record.setParkRemark(req.getRemark());
         record.setParkSubmittedAt(LocalDateTime.now());
+        claimService.markDone(orderId, target.getId(), assignment.getId());
         upsert(record);
         return created;
     }
@@ -356,6 +370,20 @@ public class RescuerMobileService {
         return false;
     }
 
+    private DispatchAccidentVehicle findAccidentVehicleByPlate(Long orderId, String plate) {
+        List<DispatchAccidentVehicle> vehicles = accidentVehicleMapper.findByOrderId(orderId);
+        if (vehicles == null || vehicles.isEmpty() || plate == null) {
+            return null;
+        }
+        String needle = PlateNos.normalize(plate);
+        for (DispatchAccidentVehicle av : vehicles) {
+            if (av != null && needle.equals(PlateNos.normalize(av.getPlateNo()))) {
+                return av;
+            }
+        }
+        return null;
+    }
+
     private void requireOrderAccidentVehicle(Long orderId, Long accidentVehicleId) {
         List<DispatchAccidentVehicle> vehicles = accidentVehicleMapper.findByOrderId(orderId);
         if (vehicles != null) {
@@ -398,7 +426,7 @@ public class RescuerMobileService {
             if (!"DAMAGE".equals(bizType)) {
                 throw new RuntimeException("仅受损照片可关联事故车辆");
             }
-            requireOrderAccidentVehicle(orderId, accidentVehicleId);
+            claimService.requireClaimedBy(orderId, accidentVehicleId, assignment.getId());
         }
         if (file == null || file.isEmpty()) {
             throw new RuntimeException("请上传文件");

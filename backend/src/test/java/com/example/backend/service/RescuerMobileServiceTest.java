@@ -67,6 +67,7 @@ class RescuerMobileServiceTest {
     @Mock EntryNoGenerator entryNoGenerator;
     @Mock com.example.backend.mapper.DispatchSceneVehicleMapper sceneVehicleMapper;
     @Mock com.example.backend.support.SceneVehicleAssembler sceneVehicleAssembler;
+    @Mock AccidentVehicleClaimService claimService;
     @InjectMocks RescuerMobileService service;
 
     private DispatchVehicleAssignment assignment(String status) {
@@ -568,7 +569,11 @@ class RescuerMobileServiceTest {
 
         service.saveScene(9L, 1L, req);
 
-        verify(sceneVehicleMapper).deleteByOrderId(1L);
+        verify(claimService).requireClaimedBy(1L, 91L, 50L);
+        verify(claimService).requireClaimedBy(1L, 92L, 50L);
+        verify(sceneVehicleMapper).deleteByOrderAndAccidentVehicleIds(eq(1L), argThat(ids ->
+                ids.size() == 2 && ids.containsAll(List.of(91L, 92L))));
+        verify(sceneVehicleMapper, never()).deleteByOrderId(any());
         ArgumentCaptor<DispatchSceneVehicle> captor = ArgumentCaptor.forClass(DispatchSceneVehicle.class);
         verify(sceneVehicleMapper, times(2)).insert(captor.capture());
         List<DispatchSceneVehicle> rows = captor.getAllValues();
@@ -590,7 +595,7 @@ class RescuerMobileServiceTest {
     }
 
     @Test
-    void saveSceneRejectsPlateNotInOrderAccidentVehicles() {
+    void saveSceneRejectsItemWithoutAccidentVehicleId() {
         DispatchOrder order = new DispatchOrder();
         order.setId(1L);
         when(dispatchOrderMapper.findById(1L)).thenReturn(order);
@@ -598,12 +603,13 @@ class RescuerMobileServiceTest {
         when(accidentVehicleMapper.findByOrderId(1L)).thenReturn(List.of(accidentVehicle(91L, "浙F00091")));
 
         SceneRequest req = new SceneRequest();
-        req.setVehicles(List.of(sceneItem(91L, "浙F99999", "轿车", "破损")));
+        req.setVehicles(List.of(sceneItem(null, "浙F99999", "轿车", "破损")));
 
         RuntimeException ex = assertThrows(RuntimeException.class, () -> service.saveScene(9L, 1L, req));
 
-        assertTrue(ex.getMessage().contains("事故车"));
+        assertEquals("请选择事故车辆", ex.getMessage());
         verify(sceneVehicleMapper, never()).deleteByOrderId(any());
+        verify(sceneVehicleMapper, never()).deleteByOrderAndAccidentVehicleIds(any(), any());
         verify(sceneVehicleMapper, never()).insert(any());
     }
 
@@ -637,7 +643,7 @@ class RescuerMobileServiceTest {
         order.setId(1L);
         when(dispatchOrderMapper.findById(1L)).thenReturn(order);
         when(assignmentMapper.findByOrderIdAndRescuerId(1L, 9L)).thenReturn(assignment("ACCEPTED"));
-        when(accidentVehicleMapper.findByOrderId(1L)).thenReturn(List.of(accidentVehicle(91L, "浙F00091")));
+        when(claimService.requireClaimedBy(1L, 91L, 50L)).thenReturn(accidentVehicle(91L, "浙F00091"));
         when(fileStorageService.storeDispatchMedia(eq(1L), any())).thenReturn("dispatch/1/a.jpg");
         when(mediaMapper.insert(any(DispatchMedia.class))).thenReturn(1);
 
@@ -647,6 +653,7 @@ class RescuerMobileServiceTest {
 
         assertEquals(91L, media.getAccidentVehicleId());
         assertEquals("DAMAGE", media.getBizType());
+        verify(claimService).requireClaimedBy(1L, 91L, 50L);
     }
 
     @Test
@@ -655,7 +662,8 @@ class RescuerMobileServiceTest {
         order.setId(1L);
         when(dispatchOrderMapper.findById(1L)).thenReturn(order);
         when(assignmentMapper.findByOrderIdAndRescuerId(1L, 9L)).thenReturn(assignment("ACCEPTED"));
-        when(accidentVehicleMapper.findByOrderId(1L)).thenReturn(List.of(accidentVehicle(91L, "浙F00091")));
+        when(claimService.requireClaimedBy(1L, 999L, 50L))
+                .thenThrow(new RuntimeException("事故车辆不属于该工单"));
 
         MockMultipartFile file = new MockMultipartFile("file", "a.jpg", "image/jpeg", new byte[]{1, 2, 3});
 
@@ -702,6 +710,140 @@ class RescuerMobileServiceTest {
 
         assertEquals(1, detail.getSceneVehicles().size());
         assertEquals("浙F00091", detail.getSceneVehicles().get(0).getPlateNo());
+    }
+
+    @Test
+    void saveSceneRejectsUnclaimedAccidentVehicle() {
+        DispatchOrder order = new DispatchOrder();
+        order.setId(1L);
+        when(dispatchOrderMapper.findById(1L)).thenReturn(order);
+        DispatchVehicleAssignment a = assignment("ACCEPTED");
+        when(assignmentMapper.findByOrderIdAndRescuerId(1L, 9L)).thenReturn(a);
+        when(fieldRecordMapper.findByAssignmentId(50L)).thenReturn(null);
+
+        DispatchAccidentVehicle av = new DispatchAccidentVehicle();
+        av.setId(12L);
+        av.setDispatchOrderId(1L);
+        av.setPlateNo("浙F765531");
+        when(accidentVehicleMapper.findByOrderId(1L)).thenReturn(java.util.List.of(av));
+
+        SceneVehicleItem item = new SceneVehicleItem();
+        item.setAccidentVehicleId(12L);
+        item.setPlateNo("浙F765531");
+        SceneRequest req = new SceneRequest();
+        req.setVehicles(java.util.List.of(item));
+
+        doThrow(new RuntimeException("请先认领该事故车：浙F765531"))
+                .when(claimService).requireClaimedBy(1L, 12L, 50L);
+
+        RuntimeException ex = assertThrows(RuntimeException.class,
+                () -> service.saveScene(9L, 1L, req));
+        assertTrue(ex.getMessage().contains("认领"));
+        verify(sceneVehicleMapper, never()).insert(any());
+    }
+
+    @Test
+    void saveSceneDeletesOnlySubmittedAccidentVehicles() {
+        DispatchOrder order = new DispatchOrder();
+        order.setId(1L);
+        when(dispatchOrderMapper.findById(1L)).thenReturn(order);
+        DispatchVehicleAssignment a = assignment("ACCEPTED");
+        when(assignmentMapper.findByOrderIdAndRescuerId(1L, 9L)).thenReturn(a);
+        DispatchFieldRecord record = new DispatchFieldRecord();
+        record.setId(70L);
+        when(fieldRecordMapper.findByAssignmentId(50L)).thenReturn(record);
+
+        SceneVehicleItem item = new SceneVehicleItem();
+        item.setAccidentVehicleId(12L);
+        item.setPlateNo("浙F765531");
+        SceneRequest req = new SceneRequest();
+        req.setVehicles(java.util.List.of(item));
+
+        service.saveScene(9L, 1L, req);
+
+        verify(sceneVehicleMapper).deleteByOrderAndAccidentVehicleIds(eq(1L), argThat(ids ->
+                ids.size() == 1 && ids.contains(12L)));
+        verify(sceneVehicleMapper, never()).deleteByOrderId(any());
+    }
+
+    @Test
+    void detainInRejectsVehicleClaimedByAnother() {
+        DispatchVehicleAssignment a = assignment("ACCEPTED");
+        when(assignmentMapper.findByOrderIdAndRescuerId(1L, 9L)).thenReturn(a);
+        DispatchOrder order = new DispatchOrder();
+        order.setId(1L);
+        when(dispatchOrderMapper.findById(1L)).thenReturn(order);
+
+        DispatchAccidentVehicle av = new DispatchAccidentVehicle();
+        av.setId(12L);
+        av.setDispatchOrderId(1L);
+        av.setPlateNo("浙F765531");
+        when(accidentVehicleMapper.findByOrderId(1L)).thenReturn(java.util.List.of(av));
+        doThrow(new RuntimeException("请先认领该事故车：浙F765531"))
+                .when(claimService).requireClaimedBy(1L, 12L, 50L);
+
+        DetainInRequest req = new DetainInRequest();
+        req.setPlateNo("浙F765531");
+        req.setParkingLotId(1L);
+
+        RuntimeException ex = assertThrows(RuntimeException.class,
+                () -> service.detainIn(9L, 1L, req));
+        assertTrue(ex.getMessage().contains("认领"));
+        verify(detainedVehicleService, never()).checkIn(any(), anyLong());
+    }
+
+    @Test
+    void detainInMarksAccidentVehicleDone() {
+        DispatchVehicleAssignment a = assignment("ACCEPTED");
+        when(assignmentMapper.findByOrderIdAndRescuerId(1L, 9L)).thenReturn(a);
+        DispatchOrder order = new DispatchOrder();
+        order.setId(1L);
+        when(dispatchOrderMapper.findById(1L)).thenReturn(order);
+
+        DispatchAccidentVehicle av = new DispatchAccidentVehicle();
+        av.setId(12L);
+        av.setDispatchOrderId(1L);
+        av.setPlateNo("浙F765531");
+        when(accidentVehicleMapper.findByOrderId(1L)).thenReturn(java.util.List.of(av));
+
+        User user = new User();
+        user.setId(9L);
+        user.setRealName("施救员演示");
+        when(userMapper.findById(9L)).thenReturn(user);
+        when(detainedVehicleService.checkIn(any(), eq(9L))).thenReturn(new DetainedVehicle());
+        when(fieldRecordMapper.findByAssignmentId(50L)).thenReturn(null);
+        ParkingLot lot = new ParkingLot();
+        lot.setId(1L);
+        lot.setName("城北停车场");
+        when(parkingLotService.findById(1L)).thenReturn(lot);
+
+        DetainInRequest req = new DetainInRequest();
+        req.setPlateNo("浙F765531");
+        req.setParkingLotId(1L);
+
+        service.detainIn(9L, 1L, req);
+
+        verify(claimService).markDone(1L, 12L, 50L);
+    }
+
+    @Test
+    void addDamageMediaRejectsAccidentVehicleOfAnother() {
+        DispatchOrder order = new DispatchOrder();
+        order.setId(1L);
+        when(dispatchOrderMapper.findById(1L)).thenReturn(order);
+        DispatchVehicleAssignment a = assignment("ACCEPTED");
+        when(assignmentMapper.findByOrderIdAndRescuerId(1L, 9L)).thenReturn(a);
+        doThrow(new RuntimeException("请先认领该事故车：浙F765531"))
+                .when(claimService).requireClaimedBy(1L, 12L, 50L);
+
+        org.springframework.mock.web.MockMultipartFile file =
+                new org.springframework.mock.web.MockMultipartFile(
+                        "file", "damage.jpg", "image/jpeg", new byte[]{1});
+
+        RuntimeException ex = assertThrows(RuntimeException.class,
+                () -> service.addMedia(9L, 1L, "DAMAGE", 12L, file));
+        assertTrue(ex.getMessage().contains("认领"));
+        verify(mediaMapper, never()).insert(any());
     }
 
     private static DispatchAccidentVehicle accidentVehicle(Long accidentVehicleId, String plate) {
