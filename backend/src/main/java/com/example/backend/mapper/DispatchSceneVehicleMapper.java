@@ -14,6 +14,19 @@ public interface DispatchSceneVehicleMapper {
     @Delete("DELETE FROM dispatch_scene_vehicle WHERE dispatch_order_id = #{dispatchOrderId}")
     int deleteByOrderId(Long dispatchOrderId);
 
+    /** 只删除本次提交涉及的事故车记录，避免覆盖其他施救员的数据。 */
+    @Delete("<script>DELETE FROM dispatch_scene_vehicle "
+            + "WHERE dispatch_order_id = #{orderId} AND accident_vehicle_id IN "
+            + "<foreach collection='accidentVehicleIds' item='id' open='(' separator=',' close=')'>#{id}</foreach>"
+            + "</script>")
+    int deleteByOrderAndAccidentVehicleIds(@Param("orderId") Long orderId,
+                                           @Param("accidentVehicleIds") List<Long> accidentVehicleIds);
+
+    @Select("SELECT COUNT(1) FROM dispatch_scene_vehicle "
+            + "WHERE dispatch_order_id = #{orderId} AND accident_vehicle_id = #{accidentVehicleId}")
+    int countByOrderAndAccidentVehicle(@Param("orderId") Long orderId,
+                                       @Param("accidentVehicleId") Long accidentVehicleId);
+
     @Insert("INSERT INTO dispatch_scene_vehicle (dispatch_order_id, assignment_id, accident_vehicle_id, plate_no, " +
             "vehicle_type, damage_desc, sort_order) VALUES (#{dispatchOrderId}, #{assignmentId}, #{accidentVehicleId}, " +
             "#{plateNo}, #{vehicleType}, #{damageDesc}, #{sortOrder})")

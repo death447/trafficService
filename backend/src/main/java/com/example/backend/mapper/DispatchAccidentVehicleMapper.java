@@ -11,6 +11,9 @@ public interface DispatchAccidentVehicleMapper {
     @Select("SELECT * FROM dispatch_accident_vehicle WHERE dispatch_order_id = #{orderId} ORDER BY sort_order, id")
     List<DispatchAccidentVehicle> findByOrderId(Long orderId);
 
+    @Select("SELECT * FROM dispatch_accident_vehicle WHERE id = #{id}")
+    DispatchAccidentVehicle findById(Long id);
+
     @Delete("DELETE FROM dispatch_accident_vehicle WHERE dispatch_order_id = #{orderId}")
     int deleteByOrderId(Long orderId);
 
@@ -25,4 +28,47 @@ public interface DispatchAccidentVehicleMapper {
             + "WHERE o.status IN ('PENDING','DISPATCHED','ACCEPTED') "
             + "ORDER BY o.id DESC, a.sort_order ASC, a.id ASC")
     List<DispatchAccidentVehicle> findAllOnActiveOrders();
+
+    /** 原子抢占：仅当该车仍未被认领时才成功（返回受影响行数）。 */
+    @Update("UPDATE dispatch_accident_vehicle "
+            + "SET handle_assignment_id = #{assignmentId}, handle_status = 'HANDLING', claimed_at = NOW() "
+            + "WHERE id = #{accidentVehicleId} AND dispatch_order_id = #{orderId} "
+            + "AND handle_status = 'PENDING' AND handle_assignment_id IS NULL")
+    int claimIfFree(@Param("orderId") Long orderId,
+                    @Param("accidentVehicleId") Long accidentVehicleId,
+                    @Param("assignmentId") Long assignmentId);
+
+    /** 施救员主动释放：仅当仍归属该派车时成功。 */
+    @Update("UPDATE dispatch_accident_vehicle "
+            + "SET handle_assignment_id = NULL, handle_status = 'PENDING', claimed_at = NULL "
+            + "WHERE id = #{id} AND handle_assignment_id = #{assignmentId}")
+    int release(@Param("id") Long id, @Param("assignmentId") Long assignmentId);
+
+    /** 退单 / 派车失效：释放该派车名下全部认领。 */
+    @Update("UPDATE dispatch_accident_vehicle "
+            + "SET handle_assignment_id = NULL, handle_status = 'PENDING', claimed_at = NULL "
+            + "WHERE dispatch_order_id = #{orderId} AND handle_assignment_id = #{assignmentId} "
+            + "AND handle_status = 'HANDLING'")
+    int releaseAllByAssignment(@Param("orderId") Long orderId, @Param("assignmentId") Long assignmentId);
+
+    /** 调度员强制改派（无视当前归属，仅用于未终态车辆）。 */
+    @Update("UPDATE dispatch_accident_vehicle "
+            + "SET handle_assignment_id = #{assignmentId}, handle_status = 'HANDLING', claimed_at = NOW() "
+            + "WHERE id = #{id} AND dispatch_order_id = #{orderId} AND handle_status = 'HANDLING'")
+    int forceAssign(@Param("orderId") Long orderId,
+                    @Param("id") Long id,
+                    @Param("assignmentId") Long assignmentId);
+
+    /** 调度员强制释放。 */
+    @Update("UPDATE dispatch_accident_vehicle "
+            + "SET handle_assignment_id = NULL, handle_status = 'PENDING', claimed_at = NULL, "
+            + "handle_remark = #{remark} "
+            + "WHERE id = #{id} AND dispatch_order_id = #{orderId} AND handle_status = 'HANDLING'")
+    int forceRelease(@Param("orderId") Long orderId, @Param("id") Long id, @Param("remark") String remark);
+
+    @Update("UPDATE dispatch_accident_vehicle SET handle_status = #{status}, handle_remark = #{remark} "
+            + "WHERE id = #{id}")
+    int updateHandleStatus(@Param("id") Long id,
+                           @Param("status") String status,
+                           @Param("remark") String remark);
 }

@@ -26,6 +26,11 @@ public interface DispatchMediaMapper {
     @Select("SELECT * FROM dispatch_media WHERE id = #{id}")
     DispatchMedia findById(Long id);
 
+    @Select("SELECT COUNT(1) FROM dispatch_media WHERE dispatch_order_id = #{orderId} "
+            + "AND accident_vehicle_id = #{accidentVehicleId} AND biz_type = 'DAMAGE'")
+    int countDamageByOrderAndAccidentVehicle(@Param("orderId") Long orderId,
+                                             @Param("accidentVehicleId") Long accidentVehicleId);
+
     @Delete("DELETE FROM dispatch_media WHERE id = #{id}")
     int deleteById(Long id);
 }
