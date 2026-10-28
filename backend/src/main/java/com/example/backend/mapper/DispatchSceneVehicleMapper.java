@@ -22,6 +22,12 @@ public interface DispatchSceneVehicleMapper {
     int deleteByOrderAndAccidentVehicleIds(@Param("orderId") Long orderId,
                                            @Param("accidentVehicleIds") List<Long> accidentVehicleIds);
 
+    /** 历史工单无事故车记录时，只清理本救援车提交的现场行（accident_vehicle_id 为空）。 */
+    @Delete("DELETE FROM dispatch_scene_vehicle WHERE dispatch_order_id = #{orderId} " +
+            "AND assignment_id = #{assignmentId} AND accident_vehicle_id IS NULL")
+    int deleteLegacyByOrderAndAssignment(@Param("orderId") Long orderId,
+                                         @Param("assignmentId") Long assignmentId);
+
     @Select("SELECT COUNT(1) FROM dispatch_scene_vehicle "
             + "WHERE dispatch_order_id = #{orderId} AND accident_vehicle_id = #{accidentVehicleId}")
     int countByOrderAndAccidentVehicle(@Param("orderId") Long orderId,

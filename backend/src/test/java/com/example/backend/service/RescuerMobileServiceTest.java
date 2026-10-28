@@ -767,6 +767,28 @@ class RescuerMobileServiceTest {
     }
 
     @Test
+    void saveSceneDeletesLegacyRowsPerAssignmentWhenOrderHasNoAccidentVehicles() {
+        DispatchOrder order = new DispatchOrder();
+        order.setId(1L);
+        when(dispatchOrderMapper.findById(1L)).thenReturn(order);
+        when(assignmentMapper.findByOrderIdAndRescuerId(1L, 9L)).thenReturn(assignment("ACCEPTED"));
+        when(accidentVehicleMapper.findByOrderId(1L)).thenReturn(List.of());
+        DispatchFieldRecord record = new DispatchFieldRecord();
+        record.setId(70L);
+        when(fieldRecordMapper.findByAssignmentId(50L)).thenReturn(record);
+
+        SceneRequest req = new SceneRequest();
+        req.setVehicles(List.of(sceneItem(null, "浙F765531", "轿车", "前部凹陷")));
+
+        service.saveScene(9L, 1L, req);
+        service.saveScene(9L, 1L, req);
+
+        verify(sceneVehicleMapper, times(2)).deleteLegacyByOrderAndAssignment(1L, 50L);
+        verify(sceneVehicleMapper, never()).deleteByOrderId(any());
+        verify(sceneVehicleMapper, never()).deleteByOrderAndAccidentVehicleIds(any(), any());
+    }
+
+    @Test
     void detainInRejectsVehicleClaimedByAnother() {
         DispatchVehicleAssignment a = assignment("ACCEPTED");
         when(assignmentMapper.findByOrderIdAndRescuerId(1L, 9L)).thenReturn(a);

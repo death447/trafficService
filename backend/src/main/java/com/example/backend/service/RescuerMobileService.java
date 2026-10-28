@@ -185,6 +185,9 @@ public class RescuerMobileService {
                     .collect(Collectors.toList());
             if (!submittedIds.isEmpty()) {
                 sceneVehicleMapper.deleteByOrderAndAccidentVehicleIds(orderId, submittedIds);
+            } else {
+                // 历史工单没有事故车记录：只清理本救援车的现场行，避免覆盖其他施救员的数据
+                sceneVehicleMapper.deleteLegacyByOrderAndAssignment(orderId, assignment.getId());
             }
             int order = 0;
             for (SceneVehicleItem item : items) {
@@ -356,20 +359,6 @@ public class RescuerMobileService {
         return media;
     }
 
-    private boolean matchesAccidentVehicle(Long orderId, String plate) {
-        List<DispatchAccidentVehicle> vehicles = accidentVehicleMapper.findByOrderId(orderId);
-        if (vehicles == null || vehicles.isEmpty()) {
-            return false;
-        }
-        String needle = PlateNos.normalize(plate);
-        for (DispatchAccidentVehicle av : vehicles) {
-            if (av != null && needle.equals(PlateNos.normalize(av.getPlateNo()))) {
-                return true;
-            }
-        }
-        return false;
-    }
-
     private DispatchAccidentVehicle findAccidentVehicleByPlate(Long orderId, String plate) {
         List<DispatchAccidentVehicle> vehicles = accidentVehicleMapper.findByOrderId(orderId);
         if (vehicles == null || vehicles.isEmpty() || plate == null) {
@@ -382,18 +371,6 @@ public class RescuerMobileService {
             }
         }
         return null;
-    }
-
-    private void requireOrderAccidentVehicle(Long orderId, Long accidentVehicleId) {
-        List<DispatchAccidentVehicle> vehicles = accidentVehicleMapper.findByOrderId(orderId);
-        if (vehicles != null) {
-            for (DispatchAccidentVehicle av : vehicles) {
-                if (av != null && accidentVehicleId.equals(av.getId())) {
-                    return;
-                }
-            }
-        }
-        throw new RuntimeException("事故车辆不属于该工单");
     }
 
     private String buildParkAddress(DetainInRequest req) {
