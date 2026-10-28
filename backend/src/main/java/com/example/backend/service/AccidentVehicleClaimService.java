@@ -160,21 +160,14 @@ public class AccidentVehicleClaimService {
         return av;
     }
 
+    /** 所有事故车是否都已进入终态（DONE / SELF_LEFT）；没有事故车时视为已处理完。 */
+    public boolean allHandled(Long orderId) {
+        return unhandledPlates(orderId, null).isEmpty();
+    }
+
     /** 整单完成前置：所有事故车必须已终态。 */
     public void requireAllHandled(Long orderId) {
-        List<DispatchAccidentVehicle> rows = accidentVehicleMapper.findByOrderId(orderId);
-        if (rows == null || rows.isEmpty()) {
-            return;
-        }
-        List<String> unfinished = new ArrayList<>();
-        for (DispatchAccidentVehicle row : rows) {
-            if (row == null) {
-                continue;
-            }
-            if (!DONE.equals(row.getHandleStatus()) && !SELF_LEFT.equals(row.getHandleStatus())) {
-                unfinished.add(row.getPlateNo());
-            }
-        }
+        List<String> unfinished = unhandledPlates(orderId, null);
         if (!unfinished.isEmpty()) {
             throw new RuntimeException("还有 " + unfinished.size() + " 辆事故车未处理："
                     + String.join("、", unfinished));
@@ -183,23 +176,35 @@ public class AccidentVehicleClaimService {
 
     /** 移动端完成前置：我认领的事故车必须已终态（一辆未认领则跳过）。 */
     public void requireAllHandledBy(Long orderId, Long assignmentId) {
-        List<DispatchAccidentVehicle> rows = accidentVehicleMapper.findByOrderId(orderId);
-        if (rows == null || rows.isEmpty() || assignmentId == null) {
+        if (assignmentId == null) {
             return;
+        }
+        List<String> unfinished = unhandledPlates(orderId, assignmentId);
+        if (!unfinished.isEmpty()) {
+            throw new RuntimeException("我负责的事故车还有 " + unfinished.size() + " 辆未处理："
+                    + String.join("、", unfinished));
+        }
+    }
+
+    /** 收集未进入终态的事故车车牌；assignmentId 非空时只统计该派车认领的车。 */
+    private List<String> unhandledPlates(Long orderId, Long assignmentId) {
+        List<DispatchAccidentVehicle> rows = accidentVehicleMapper.findByOrderId(orderId);
+        if (rows == null || rows.isEmpty()) {
+            return List.of();
         }
         List<String> unfinished = new ArrayList<>();
         for (DispatchAccidentVehicle row : rows) {
-            if (row == null || !assignmentId.equals(row.getHandleAssignmentId())) {
+            if (row == null) {
+                continue;
+            }
+            if (assignmentId != null && !assignmentId.equals(row.getHandleAssignmentId())) {
                 continue;
             }
             if (!DONE.equals(row.getHandleStatus()) && !SELF_LEFT.equals(row.getHandleStatus())) {
                 unfinished.add(row.getPlateNo());
             }
         }
-        if (!unfinished.isEmpty()) {
-            throw new RuntimeException("我负责的事故车还有 " + unfinished.size() + " 辆未处理："
-                    + String.join("、", unfinished));
-        }
+        return unfinished;
     }
 
     /** 填充认领人车牌与姓名，供 PC 与移动端共用。 */

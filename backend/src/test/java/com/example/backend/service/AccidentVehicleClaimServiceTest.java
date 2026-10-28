@@ -183,6 +183,24 @@ class AccidentVehicleClaimServiceTest {
     }
 
     @Test
+    void allHandledIsTrueWhenAllTerminal() {
+        when(accidentVehicleMapper.findByOrderId(1L)).thenReturn(List.of(
+                vehicle(12L, "浙F765531", "DONE", 50L),
+                vehicle(13L, "浙F666551", "SELF_LEFT", null)));
+
+        assertTrue(service.allHandled(1L));
+    }
+
+    @Test
+    void allHandledIsFalseWhenAnyPending() {
+        when(accidentVehicleMapper.findByOrderId(1L)).thenReturn(List.of(
+                vehicle(12L, "浙F765531", "DONE", 50L),
+                vehicle(13L, "浙F666551", "HANDLING", 50L)));
+
+        assertFalse(service.allHandled(1L));
+    }
+
+    @Test
     void markSelfLeftRequiresRemark() {
         RuntimeException ex = assertThrows(RuntimeException.class,
                 () -> service.markSelfLeft(1L, 12L, 50L, "  "));
