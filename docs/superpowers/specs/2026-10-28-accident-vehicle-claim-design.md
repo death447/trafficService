@@ -54,7 +54,7 @@ dispatch_order ──< dispatch_accident_vehicle      （事故车，N 辆）
 | 认领时机 | 必须已签到 | 贴合「到场才安排」；`MANUAL` 签到已提供定位异常兜底 |
 | 事故车终态 | 需要（待认领/处理中/已拖离/自行驶离） | 否则「无需拖车」场景会死锁工单完成 |
 | 调度员改派 | 不受签到限制 | 调度员是纠错通道，本就远程操作 |
-| 释放时机 | 退单自动释放，中止保留留痕 | 退单后无人负责必须回池；中止工单需保留历史 |
+| 释放时机 | 退单与中止都自动释放，回池后可再派 | 退单后无人负责必须回池；工单中止后所有活跃认领一并回池，便于统计与后续复用，中止原因由 `abort_reason` 留痕 |
 
 ## 数据模型
 
@@ -179,7 +179,7 @@ UPDATE dispatch_accident_vehicle
 | 施救员主动释放 | 仅当无入库记录、无现场采集行、无受损照片 | `HANDLING` → `PENDING`，清空 `handle_assignment_id`/`claimed_at` |
 | 施救员退单 `reject` | 该派车名下全部认领 | 自动释放回 `PENDING` |
 | `refreshOrderStatus` 判定派车失效（全部 REJECTED/ABORTED） | 该派车名下全部认领 | 自动释放 |
-| 工单中止 `abort` | 不释放 | 保留认领记录作为留痕，工单状态 `ABORTED` 后不参与完成校验 |
+| 工单中止 `abort` | 该单每个活跃派车名下的全部认领 | 全部回 `PENDING`（订单已终止，回池便于统计与后续复用；中止原因由 `abort_reason` 留痕） |
 | 调度员强制释放 | 无视业务数据限制 | 回 `PENDING`，保留 `handle_remark` 说明 |
 
 ### 完成条件
@@ -246,8 +246,8 @@ const mine = accidentVehicles.filter(v => v.handleAssignmentId === assignmentId)
 | 浙F765531 | 面包车 | 处理中 | 粤B·救援03 / 停车场演示 | 改派 / 释放 |
 | 浙F666551 | 轿车 | 待认领 | — | 指定车辆 |
 
-- 「待认领」可直接指定某台已派车辆（走 `reassign`）
-- 「处理中/已完成」可强制改派或释放
+- 「待认领」可直接指定某台已派车辆（走 `reassign`）；调度员也可对其「免拖」（`PENDING` → `SELF_LEFT`，原因写入 `handle_remark`）
+- 「处理中」可强制改派或释放；「已拖离/自行驶离」只读，后端会直接拒绝
 - 顶部汇总：`已处理 1/2`
 - 中止按钮点击时若有未终态事故车，弹二次确认提示「仍有 N 辆事故车未处理，确认中止？」
 
@@ -256,7 +256,9 @@ const mine = accidentVehicles.filter(v => v.handleAssignmentId === assignmentId)
 增量脚本 `database/migrate_2026-10-28_accident_vehicle_claim.sql`：
 
 1. 加四列与两个索引，逐项用 `information_schema` 判断存在性（与 `migrate_2026-10-27_scene_multi_vehicle.sql` 的 `PREPARE stmt` 风格一致）
-2. 回填历史数据：
+2. 回填历史数据。
+
+> 下面两段 SQL 为语义示意；实际发布的脚本里「进行中且仅 1 辆事故车」那一段改用派生表 JOIN，因为 MySQL 不允许在 `UPDATE` 目标表的同时于子查询中 `SELECT` 同表（ERROR 1093）。语义与原相关子查询 `COUNT(*) = 1` 一致。
 
 ```sql
 -- 已完成工单：事故车视为已拖离

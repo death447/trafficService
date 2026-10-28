@@ -363,9 +363,13 @@ async function loadTask() {
     const o = res.data?.order || null
     const allAccidentVehicles = o?.accidentVehicles || []
     const aid = res.data?.assignmentId ?? null
-    accidentVehicles.value = allAccidentVehicles.length
-      ? allAccidentVehicles.filter((v) => v.handleAssignmentId === aid)
-      : []
+    // 只提供「我认领且未终态」的事故车入库：DONE/SELF_LEFT 的车辆不能再产生第二条在库记录
+    accidentVehicles.value = allAccidentVehicles.filter(
+      (v) =>
+        v.handleAssignmentId != null &&
+        v.handleAssignmentId === aid &&
+        (v.handleStatus === 'PENDING' || v.handleStatus === 'HANDLING')
+    )
     if (accidentVehicles.value.length) applyVehicle(accidentVehicles.value[0])
     if (o?.accidentAddress && !form.rescueAddress) form.rescueAddress = o.accidentAddress
     await loadDamage()

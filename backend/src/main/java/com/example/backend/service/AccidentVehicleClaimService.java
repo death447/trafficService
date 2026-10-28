@@ -91,7 +91,10 @@ public class AccidentVehicleClaimService {
         if (hasBusinessData(orderId, av)) {
             throw new RuntimeException("该事故车已有现场或入库记录，不能释放：" + av.getPlateNo());
         }
-        accidentVehicleMapper.release(accidentVehicleId, assignmentId);
+        // 条件更新兜住「读后被拖离 / 被改派」的竞态，不能只依赖上面的状态读取
+        if (accidentVehicleMapper.release(accidentVehicleId, assignmentId) == 0) {
+            throw new RuntimeException("仅处理中的事故车可释放：" + av.getPlateNo());
+        }
     }
 
     /** 调度员强制释放：无视业务数据限制。 */
@@ -101,8 +104,10 @@ public class AccidentVehicleClaimService {
         if (!HANDLING.equals(av.getHandleStatus())) {
             throw new RuntimeException("仅处理中的事故车可释放：" + av.getPlateNo());
         }
-        accidentVehicleMapper.forceRelease(orderId, accidentVehicleId,
-                remark == null || remark.isBlank() ? "调度员释放" : remark.trim());
+        if (accidentVehicleMapper.forceRelease(orderId, accidentVehicleId,
+                remark == null || remark.isBlank() ? "调度员释放" : remark.trim()) == 0) {
+            throw new RuntimeException("仅处理中的事故车可释放：" + av.getPlateNo());
+        }
     }
 
     /** 调度员强制指派 / 改派：待认领（无人认领）或处理中的车辆。 */
@@ -122,10 +127,14 @@ public class AccidentVehicleClaimService {
     @Transactional
     public void markDone(Long orderId, Long accidentVehicleId, Long assignmentId) {
         DispatchAccidentVehicle av = requireClaimedBy(orderId, accidentVehicleId, assignmentId);
+        // 终态静默幂等：重复入库 / 再次 detain 不能把 SELF_LEFT 覆盖成 DONE
         if (DONE.equals(av.getHandleStatus()) || SELF_LEFT.equals(av.getHandleStatus())) {
             return;
         }
-        accidentVehicleMapper.updateHandleStatus(accidentVehicleId, DONE, null);
+        if (accidentVehicleMapper.updateHandleStatusByAssignment(orderId, accidentVehicleId, assignmentId,
+                DONE, null) == 0) {
+            throw new RuntimeException("该事故车状态已变化，请刷新后重试：" + av.getPlateNo());
+        }
     }
 
     /** 标记自行驶离免拖。assignmentId 为 null 表示调度员操作。 */
@@ -140,7 +149,17 @@ public class AccidentVehicleClaimService {
         if (DONE.equals(av.getHandleStatus())) {
             throw new RuntimeException("该事故车已拖离，不能标记免拖：" + av.getPlateNo());
         }
-        accidentVehicleMapper.updateHandleStatus(accidentVehicleId, SELF_LEFT, remark.trim());
+        if (assignmentId == null) {
+            // 调度员只能把待认领 / 处理中的车标为免拖
+            if (accidentVehicleMapper.updateHandleStatus(accidentVehicleId, SELF_LEFT, remark.trim()) == 0) {
+                throw new RuntimeException("仅待认领或处理中的事故车可免拖：" + av.getPlateNo());
+            }
+            return;
+        }
+        if (accidentVehicleMapper.updateHandleStatusByAssignment(orderId, accidentVehicleId, assignmentId,
+                SELF_LEFT, remark.trim()) == 0) {
+            throw new RuntimeException("该事故车状态已变化，请刷新后重试：" + av.getPlateNo());
+        }
     }
 
     @Transactional

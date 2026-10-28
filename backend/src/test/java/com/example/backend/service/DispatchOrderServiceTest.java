@@ -57,6 +57,8 @@ class DispatchOrderServiceTest {
     @BeforeEach
     void defaultAccidentVehiclesHandled() {
         lenient().when(claimService.allHandled(anyLong())).thenReturn(true);
+        // update 的认领守卫要求先查当前事故车；默认视为全部未认领，既有用例无需逐条 stub
+        lenient().when(accidentVehicleMapper.findByOrderId(anyLong())).thenReturn(List.of());
     }
 
     private DispatchOrder basePendingOrder() {
@@ -862,6 +864,33 @@ class DispatchOrderServiceTest {
         patch.setAccidentAddress("新地址");
 
         assertThrows(RuntimeException.class, () -> service.update(patch));
+        verify(dispatchOrderMapper, never()).update(any());
+    }
+
+    @Test
+    void updateRejectsOrderWithClaimedAccidentVehicle() {
+        DispatchOrder existing = new DispatchOrder();
+        existing.setId(9L);
+        existing.setStatus("PENDING");
+        existing.setDispatcherId(1L);
+        when(dispatchOrderMapper.findById(9L)).thenReturn(existing);
+        DispatchAccidentVehicle claimed = new DispatchAccidentVehicle();
+        claimed.setId(12L);
+        claimed.setDispatchOrderId(9L);
+        claimed.setPlateNo("浙F765531");
+        claimed.setHandleStatus("HANDLING");
+        claimed.setHandleAssignmentId(50L);
+        when(accidentVehicleMapper.findByOrderId(9L)).thenReturn(List.of(claimed));
+
+        DispatchOrder patch = new DispatchOrder();
+        patch.setId(9L);
+        patch.setAccidentAddress("新地址");
+        patch.setPlateNo("浙F765532");
+
+        RuntimeException ex = assertThrows(RuntimeException.class, () -> service.update(patch));
+        assertTrue(ex.getMessage().contains("不能修改工单"));
+        // 认领守卫必须先于任何删除/写入，否则认领状态已被破坏
+        verify(accidentVehicleMapper, never()).deleteByOrderId(anyLong());
         verify(dispatchOrderMapper, never()).update(any());
     }
 

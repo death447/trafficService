@@ -277,7 +277,7 @@ const claiming = ref(null)
 
 const hasAccidentVehicleRows = computed(() => (order.value?.accidentVehicles || []).length > 0)
 
-const canClaim = computed(() => !!order.value?.checkedInAt)
+const canClaim = computed(() => !!order.value?.checkedInAt && ['DISPATCHED', 'ACCEPTED'].includes(order.value?.status))
 
 const myAccidentVehicles = computed(() =>
   (order.value?.accidentVehicles || []).filter(

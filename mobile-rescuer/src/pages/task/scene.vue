@@ -96,28 +96,30 @@ async function load() {
 
     sceneRemark.value = fr?.sceneRemark || ''
 
-    if (sceneVehicles.length) {
-      vehicles.value = sceneVehicles.map((row) => ({
-        key: `sv-${row.id || row.accidentVehicleId}`,
-        accidentVehicleId: row.accidentVehicleId ?? null,
-        plateNo: row.plateNo || '',
-        vehicleType: row.vehicleType || '',
-        damageDesc: row.damageDesc || '',
-        medias: row.medias || []
-      }))
+    // sceneVehicles 是整单数据，必须先从「我认领的事故车」出发再合并各车已保存的现场行；
+    // 否则第二台救援车会看到别人的车、自己认领的车没有行、保存时被后端拒绝。
+    // 终态（DONE/SELF_LEFT）故意保留，让已保存的行仍然可读。
+    const mine = accidentVehicles.filter(
+      (av) => av.handleAssignmentId != null && av.handleAssignmentId === (data.assignmentId ?? null)
+    )
+    if (mine.length) {
+      vehicles.value = mine.map((av, i) => {
+        const row = sceneVehicles.find((r) => r.accidentVehicleId === av.id)
+        return {
+          key: `av-${av.id}`,
+          accidentVehicleId: av.id,
+          plateNo: row?.plateNo || av.plateNo || '',
+          vehicleType: row?.vehicleType || av.vehicleTypeName || (i === 0 ? fr?.vehicleType || '' : ''),
+          damageDesc: row?.damageDesc || (i === 0 ? fr?.damageDesc || '' : ''),
+          medias:
+            row?.medias?.length
+              ? row.medias
+              : damageMedias.filter((m) => m.accidentVehicleId && m.accidentVehicleId === av.id)
+        }
+      })
     } else if (accidentVehicles.length) {
-      const mine = accidentVehicles.filter((av) => av.handleAssignmentId === (data.assignmentId ?? null))
-      vehicles.value = mine.map((av, i) => ({
-        key: `av-${av.id ?? i}`,
-        accidentVehicleId: av.id ?? null,
-        plateNo: av.plateNo || '',
-        vehicleType: av.vehicleTypeName || (i === 0 ? fr?.vehicleType || '' : ''),
-        damageDesc: i === 0 ? fr?.damageDesc || '' : '',
-        medias: damageMedias.filter((m) => m.accidentVehicleId && m.accidentVehicleId === av.id)
-      }))
-      if (!vehicles.value.length) {
-        uni.showToast({ title: '请先认领事故车', icon: 'none' })
-      }
+      vehicles.value = []
+      uni.showToast({ title: '请先认领事故车', icon: 'none' })
     } else {
       vehicles.value = [
         {

@@ -11,9 +11,6 @@ public interface DispatchSceneVehicleMapper {
     @Select("SELECT * FROM dispatch_scene_vehicle WHERE dispatch_order_id = #{dispatchOrderId} ORDER BY sort_order, id")
     List<DispatchSceneVehicle> findByOrderId(Long dispatchOrderId);
 
-    @Delete("DELETE FROM dispatch_scene_vehicle WHERE dispatch_order_id = #{dispatchOrderId}")
-    int deleteByOrderId(Long dispatchOrderId);
-
     /** 只删除本次提交涉及的事故车记录，避免覆盖其他施救员的数据。 */
     @Delete("<script>DELETE FROM dispatch_scene_vehicle "
             + "WHERE dispatch_order_id = #{orderId} AND accident_vehicle_id IN "

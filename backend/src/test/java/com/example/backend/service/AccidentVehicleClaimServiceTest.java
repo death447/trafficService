@@ -149,10 +149,36 @@ class AccidentVehicleClaimServiceTest {
         when(accidentVehicleMapper.findById(12L)).thenReturn(vehicle(12L, "浙F765531", "HANDLING", 50L));
         when(sceneVehicleMapper.countByOrderAndAccidentVehicle(1L, 12L)).thenReturn(0);
         when(mediaMapper.countDamageByOrderAndAccidentVehicle(1L, 12L)).thenReturn(0);
+        when(accidentVehicleMapper.release(12L, 50L)).thenReturn(1);
 
         service.release(1L, 12L, 50L);
 
         verify(accidentVehicleMapper).release(12L, 50L);
+    }
+
+    @Test
+    void releaseFailsWhenVehicleNotHandling() {
+        when(assignmentMapper.findById(50L)).thenReturn(assignment(50L, "ACCEPTED", true));
+        when(accidentVehicleMapper.findById(12L)).thenReturn(vehicle(12L, "浙F765531", "HANDLING", 50L));
+        when(sceneVehicleMapper.countByOrderAndAccidentVehicle(1L, 12L)).thenReturn(0);
+        when(mediaMapper.countDamageByOrderAndAccidentVehicle(1L, 12L)).thenReturn(0);
+        // 读到 HANDLING，但写之前被拖离 / 改派：条件更新影响 0 行
+        when(accidentVehicleMapper.release(12L, 50L)).thenReturn(0);
+
+        RuntimeException ex = assertThrows(RuntimeException.class, () -> service.release(1L, 12L, 50L));
+
+        assertTrue(ex.getMessage().contains("仅处理中的事故车可释放"));
+    }
+
+    @Test
+    void forceReleaseFailsWhenVehicleNotHandling() {
+        when(accidentVehicleMapper.findById(12L)).thenReturn(vehicle(12L, "浙F765531", "HANDLING", 50L));
+        when(accidentVehicleMapper.forceRelease(1L, 12L, "调度员释放")).thenReturn(0);
+
+        RuntimeException ex = assertThrows(RuntimeException.class,
+                () -> service.forceRelease(1L, 12L, "调度员释放"));
+
+        assertTrue(ex.getMessage().contains("仅处理中的事故车可释放"));
     }
 
     @Test
@@ -285,6 +311,18 @@ class AccidentVehicleClaimServiceTest {
 
         verify(accidentVehicleMapper, never()).updateHandleStatus(anyLong(), anyString(), any());
         assertEquals("车主自行驶离", selfLeft.getHandleRemark());
+    }
+
+    @Test
+    void markDoneFailsWhenClaimMovedToAnotherAssignment() {
+        // 读时仍归属 50，写时已被改派 / 拖离：条件更新影响 0 行
+        when(accidentVehicleMapper.findById(12L)).thenReturn(vehicle(12L, "浙F765531", "HANDLING", 50L));
+        when(accidentVehicleMapper.updateHandleStatusByAssignment(1L, 12L, 50L, "DONE", null)).thenReturn(0);
+
+        RuntimeException ex = assertThrows(RuntimeException.class, () -> service.markDone(1L, 12L, 50L));
+
+        assertTrue(ex.getMessage().contains("状态已变化"));
+        assertTrue(ex.getMessage().contains("浙F765531"));
     }
 
     @Test

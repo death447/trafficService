@@ -38,10 +38,11 @@ public interface DispatchAccidentVehicleMapper {
                     @Param("accidentVehicleId") Long accidentVehicleId,
                     @Param("assignmentId") Long assignmentId);
 
-    /** 施救员主动释放：仅当仍归属该派车时成功。 */
+    /** 施救员主动释放：仅当仍归属该派车且仍在处理中时成功。 */
     @Update("UPDATE dispatch_accident_vehicle "
             + "SET handle_assignment_id = NULL, handle_status = 'PENDING', claimed_at = NULL "
-            + "WHERE id = #{id} AND handle_assignment_id = #{assignmentId}")
+            + "WHERE id = #{id} AND handle_assignment_id = #{assignmentId} "
+            + "AND handle_status = 'HANDLING'")
     int release(@Param("id") Long id, @Param("assignmentId") Long assignmentId);
 
     /** 退单 / 派车失效：释放该派车名下全部认领。 */
@@ -70,9 +71,20 @@ public interface DispatchAccidentVehicleMapper {
             + "WHERE id = #{id} AND dispatch_order_id = #{orderId} AND handle_status = 'HANDLING'")
     int forceRelease(@Param("orderId") Long orderId, @Param("id") Long id, @Param("remark") String remark);
 
+    /** 调度员写终态：只能从待认领 / 处理中前进，防止覆盖刚被拖离的车。 */
     @Update("UPDATE dispatch_accident_vehicle SET handle_status = #{status}, handle_remark = #{remark} "
-            + "WHERE id = #{id}")
+            + "WHERE id = #{id} AND handle_status IN ('PENDING', 'HANDLING')")
     int updateHandleStatus(@Param("id") Long id,
                            @Param("status") String status,
                            @Param("remark") String remark);
+
+    /** 施救员写终态：同时校验归属与当前状态，避免把新认领人的车标记完成。 */
+    @Update("UPDATE dispatch_accident_vehicle SET handle_status = #{status}, handle_remark = #{remark} "
+            + "WHERE id = #{id} AND dispatch_order_id = #{orderId} "
+            + "AND handle_assignment_id = #{assignmentId} AND handle_status = 'HANDLING'")
+    int updateHandleStatusByAssignment(@Param("orderId") Long orderId,
+                                       @Param("id") Long id,
+                                       @Param("assignmentId") Long assignmentId,
+                                       @Param("status") String status,
+                                       @Param("remark") String remark);
 }

@@ -2417,7 +2417,7 @@ Expected: 构建成功。
 | 响应字段 4+2 | Task 2（实体）+ Task 3（decorate） |
 | 条件更新并发 | Task 2 + Task 3 |
 | 写操作收紧（saveScene/detainIn/addMedia） | Task 4 |
-| 释放规则四类 | Task 3（施救员/调度员）+ Task 5（退单） |
+| 释放规则四类 | Task 3（施救员/调度员）+ Task 5（退单/中止） |
 | 完成条件（PC + 移动端） | Task 5 |
 | 自动置终态（detainIn） | Task 4 |
 | 移动端三段式 | Task 7 |
@@ -2433,6 +2433,7 @@ Expected: 构建成功。
 3. `forceRelease` SQL 追加 `handle_status='HANDLING'` 条件，避免对终态车辆误操作；`forceAssign` 追加 `handle_status IN ('PENDING','HANDLING')` —— 既要挡住终态（`DONE`/`SELF_LEFT`），又要允许调度员把「待认领」的车指定给某台救援车（设计文档「待认领可直接指定」）。
 4. Task 4 的 `detainIn` 需要事故车 id，新增 `findAccidentVehicleByPlate` 复用既有车牌归一化工具 `PlateNos`。
 5. Task 8 的 `unhandledCount` 依赖 `displayAccidentVehicles`，后者在旧数据（无 `handleStatus`）下会返回 `undefined` 状态，`unhandledCount` 因此会把旧数据算作未处理 —— 已在 `claimStatusLabel` 中兜底为「待认领」，且旧数据只在历史已结束工单出现，不影响中止确认。
+6. 产品决策：**工单中止（`abort`）同样释放认领**，即对每个活跃派车调用 `claimService.releaseAllByAssignment`，全部认领回 `PENDING`。订单已终止后保留认领记录既无统计价值也无法复用，中止原因由 `abort_reason` 留痕。Task 5 的 `abort` 代码与设计文档「释放规则」表格均以此为准（原「中止不释放」的写法作废）。
 
 **占位符扫描：** 无 TBD / TODO；所有代码步骤均含完整代码；所有命令均含预期输出。
 

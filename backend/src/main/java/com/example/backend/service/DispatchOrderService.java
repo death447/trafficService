@@ -174,6 +174,15 @@ public class DispatchOrderService {
         if (!"PENDING".equals(existing.getStatus())) {
             throw new RuntimeException("仅待派单状态可编辑");
         }
+        // 编辑会 deleteByOrderId + 重新 insert，事故车 id 与认领字段都会重置；
+        // PENDING 工单也可能带着认领/终态（另一台车被退回、某台车已完成），必须先拦住。
+        for (DispatchAccidentVehicle av : accidentVehicleMapper.findByOrderId(existing.getId())) {
+            boolean claimed = av.getHandleAssignmentId() != null
+                    || (av.getHandleStatus() != null && !"PENDING".equals(av.getHandleStatus()));
+            if (claimed) {
+                throw new RuntimeException("事故车已有认领或终态记录，不能修改工单：" + av.getPlateNo());
+            }
+        }
         existing.setAccidentAddress(order.getAccidentAddress());
         existing.setLongitude(order.getLongitude());
         existing.setLatitude(order.getLatitude());

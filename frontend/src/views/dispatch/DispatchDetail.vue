@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <div class="page">
     <div class="page-header">
       <div>
@@ -55,7 +55,9 @@
                 <strong v-else>—</strong>
               </div>
               <div v-if="displayAccidentVehicles.length" class="span-2">
-                <span class="label">事故车认领</span>
+                <span class="label">
+                  事故车认领 · 已处理 {{ handledCount }}/{{ displayAccidentVehicles.length }}
+                </span>
                 <ul class="claim-list">
                   <li
                     v-for="(av, idx) in displayAccidentVehicles"
@@ -75,6 +77,7 @@
                       <template v-else>—</template>
                     </span>
                     <span v-if="av.claimedAt" class="claim-time">{{ formatTime(av.claimedAt) }}</span>
+                    <span v-if="av.handleRemark" class="claim-remark">{{ av.handleRemark }}</span>
                     <span v-if="av.id && claimActionable(av) && claimBoardEditable" class="claim-actions" @click.stop>
                       <select
                         v-model="claimSelection[av.id]"
@@ -743,6 +746,12 @@ const unhandledCount = computed(() =>
       Boolean(av.id) &&
       av.handleStatus !== 'DONE' &&
       av.handleStatus !== 'SELF_LEFT'
+  ).length
+)
+
+const handledCount = computed(() =>
+  displayAccidentVehicles.value.filter(
+    (av) => Boolean(av.id) && (av.handleStatus === 'DONE' || av.handleStatus === 'SELF_LEFT')
   ).length
 )
 
@@ -1791,6 +1800,14 @@ onBeforeUnmount(() => {
   color: var(--text-secondary);
   font-size: 0.75rem;
   opacity: 0.85;
+}
+
+.claim-remark {
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+  opacity: 0.85;
+  max-width: 240px;
+  overflow-wrap: anywhere;
 }
 
 .claim-actions {

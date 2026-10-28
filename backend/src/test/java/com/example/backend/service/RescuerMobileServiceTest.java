@@ -573,7 +573,6 @@ class RescuerMobileServiceTest {
         verify(claimService).requireClaimedBy(1L, 92L, 50L);
         verify(sceneVehicleMapper).deleteByOrderAndAccidentVehicleIds(eq(1L), argThat(ids ->
                 ids.size() == 2 && ids.containsAll(List.of(91L, 92L))));
-        verify(sceneVehicleMapper, never()).deleteByOrderId(any());
         ArgumentCaptor<DispatchSceneVehicle> captor = ArgumentCaptor.forClass(DispatchSceneVehicle.class);
         verify(sceneVehicleMapper, times(2)).insert(captor.capture());
         List<DispatchSceneVehicle> rows = captor.getAllValues();
@@ -608,7 +607,6 @@ class RescuerMobileServiceTest {
         RuntimeException ex = assertThrows(RuntimeException.class, () -> service.saveScene(9L, 1L, req));
 
         assertEquals("请选择事故车辆", ex.getMessage());
-        verify(sceneVehicleMapper, never()).deleteByOrderId(any());
         verify(sceneVehicleMapper, never()).deleteByOrderAndAccidentVehicleIds(any(), any());
         verify(sceneVehicleMapper, never()).insert(any());
     }
@@ -629,7 +627,6 @@ class RescuerMobileServiceTest {
 
         service.saveScene(9L, 1L, req);
 
-        verify(sceneVehicleMapper, never()).deleteByOrderId(any());
         verify(sceneVehicleMapper, never()).insert(any());
         ArgumentCaptor<DispatchFieldRecord> frCaptor = ArgumentCaptor.forClass(DispatchFieldRecord.class);
         verify(fieldRecordMapper).insert(frCaptor.capture());
@@ -809,7 +806,6 @@ class RescuerMobileServiceTest {
 
         verify(sceneVehicleMapper).deleteByOrderAndAccidentVehicleIds(eq(1L), argThat(ids ->
                 ids.size() == 1 && ids.contains(12L)));
-        verify(sceneVehicleMapper, never()).deleteByOrderId(any());
     }
 
     @Test
@@ -830,7 +826,6 @@ class RescuerMobileServiceTest {
         service.saveScene(9L, 1L, req);
 
         verify(sceneVehicleMapper, times(2)).deleteLegacyByOrderAndAssignment(1L, 50L);
-        verify(sceneVehicleMapper, never()).deleteByOrderId(any());
         verify(sceneVehicleMapper, never()).deleteByOrderAndAccidentVehicleIds(any(), any());
     }
 
@@ -892,6 +887,34 @@ class RescuerMobileServiceTest {
         service.detainIn(9L, 1L, req);
 
         verify(claimService).markDone(1L, 12L, 50L);
+    }
+
+    @Test
+    void detainInRejectsTerminalAccidentVehicle() {
+        DispatchVehicleAssignment a = assignment("ACCEPTED");
+        when(assignmentMapper.findByOrderIdAndRescuerId(1L, 9L)).thenReturn(a);
+        DispatchOrder order = new DispatchOrder();
+        order.setId(1L);
+        when(dispatchOrderMapper.findById(1L)).thenReturn(order);
+
+        DispatchAccidentVehicle done = new DispatchAccidentVehicle();
+        done.setId(12L);
+        done.setDispatchOrderId(1L);
+        done.setPlateNo("浙F765531");
+        done.setHandleStatus(AccidentVehicleClaimService.DONE);
+        done.setHandleAssignmentId(50L);
+        when(accidentVehicleMapper.findByOrderId(1L)).thenReturn(java.util.List.of(done));
+
+        DetainInRequest req = new DetainInRequest();
+        req.setPlateNo("浙F765531");
+        req.setParkingLotId(1L);
+
+        RuntimeException ex = assertThrows(RuntimeException.class, () -> service.detainIn(9L, 1L, req));
+
+        assertTrue(ex.getMessage().contains("不能重复入库"));
+        // 终态车辆不能再产生第二条在库记录
+        verify(detainedVehicleService, never()).checkIn(any(), anyLong());
+        verify(fieldRecordMapper, never()).insert(any());
     }
 
     @Test

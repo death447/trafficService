@@ -277,6 +277,11 @@ public class RescuerMobileService {
             throw new RuntimeException("车牌与工单事故车不一致");
         }
         claimService.requireClaimedBy(orderId, target.getId(), assignment.getId());
+        // 终态车辆不能再次入库，否则同一辆车会出现第二条在库记录
+        if (AccidentVehicleClaimService.DONE.equals(target.getHandleStatus())
+                || AccidentVehicleClaimService.SELF_LEFT.equals(target.getHandleStatus())) {
+            throw new RuntimeException("该事故车已拖离或已自行驶离，不能重复入库：" + target.getPlateNo());
+        }
         User user = userMapper.findById(userId);
         String rescuerName = null;
         if (user != null) {
