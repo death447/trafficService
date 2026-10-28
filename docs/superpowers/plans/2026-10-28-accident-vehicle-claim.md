@@ -1974,10 +1974,13 @@ git commit -m "feat(mobile): 事故车三段式认领 UI 与采集入库收敛"
 **Files:**
 - Modify: `frontend/src/api/dispatch.js`
 - Modify: `frontend/src/views/dispatch/DispatchDetail.vue`
+- Modify: `backend/src/main/java/com/example/backend/mapper/DispatchAccidentVehicleMapper.java`（`forceAssign` 放开 `PENDING`）
+- Modify: `backend/src/main/java/com/example/backend/service/AccidentVehicleClaimService.java`（`reassign` 文案）
+- Modify: `backend/src/test/java/com/example/backend/service/AccidentVehicleClaimServiceTest.java`
 
 **Interfaces:**
-- Consumes: Task 6 的 3 个 PC 端点；`accidentVehicles[].handleStatus/handleAssignmentId/handleVehiclePlate/handleRescuerName`
-- Produces: 详情页事故车认领看板（状态、归属、改派、释放）+ 中止二次确认
+- Consumes: Task 6 的 3 个 PC 端点；`accidentVehicles[].handleStatus/handleAssignmentId/handleVehiclePlate/handleRescuerName/claimedAt`
+- Produces: 详情页事故车认领看板（状态、归属、指定/改派、释放、免拖）+ 中止二次确认
 
 - [ ] **Step 1: 新增 API 函数**
 
@@ -2022,36 +2025,56 @@ export function markAccidentVehicleSelfLeft(orderId, avId, remark) {
                       </template>
                       <template v-else>—</template>
                     </span>
-                    <span v-if="av.id" class="claim-actions" @click.stop>
+                    <span v-if="av.claimedAt" class="claim-time">{{ formatTime(av.claimedAt) }}</span>
+                    <span v-if="av.id && claimActionable(av) && claimBoardEditable" class="claim-actions" @click.stop>
                       <select
-                        v-if="!av.handleAssignmentId"
                         v-model="claimSelection[av.id]"
-                        :disabled="!order.assignments?.length"
+                        :disabled="!operableAssignments.length"
                       >
                         <option value="">选择救援车辆</option>
-                        <option v-for="a in order.assignments" :key="a.id" :value="a.id">
+                        <option v-for="a in operableAssignments" :key="a.id" :value="a.id">
                           {{ a.vehiclePlate || a.vehicleId }}
                         </option>
                       </select>
                       <button
-                        v-if="!av.handleAssignmentId"
+                        v-auth="'dispatch:dispatch'"
                         type="button"
                         class="secondary"
-                        :disabled="!claimSelection[av.id] || claimActing === av.id"
+                        :disabled="!claimSelection[av.id] || !operableAssignments.length || claimActing === av.id"
                         @click="onReassign(av)"
-                      >指定</button>
+                      >{{ av.handleAssignmentId ? '改派' : '指定' }}</button>
                       <button
-                        v-else-if="av.handleStatus === 'HANDLING'"
+                        v-if="av.handleStatus === 'HANDLING'"
+                        v-auth="'dispatch:dispatch'"
                         type="button"
                         class="secondary"
                         :disabled="claimActing === av.id"
                         @click="onForceRelease(av)"
                       >释放</button>
+                      <button
+                        v-auth="'dispatch:edit'"
+                        type="button"
+                        class="secondary"
+                        :disabled="claimActing === av.id"
+                        @click="onSelfLeft(av)"
+                      >免拖</button>
                     </span>
                   </li>
                 </ul>
+                <div v-if="actionError" class="error">{{ actionError }}</div>
               </div>
 ```
+
+操作规则（后端约束，不可只按 `handleAssignmentId` 判断——`SELF_LEFT`/`DONE` 同样没有持有人）：
+
+| 事故车状态 | 可用操作 |
+|---|---|
+| `PENDING` 且无归属 | 选择救援车 + 指定 + 免拖 |
+| `HANDLING` | 选择救援车 + 改派 + 释放 + 免拖 |
+| `DONE` / `SELF_LEFT` | 只读 |
+| 工单 `ABORTED` / `COMPLETED` | 只读（`claimBoardEditable`） |
+
+`operableAssignments` 只暴露 `DISPATCHED` / `ACCEPTED` 的派车记录（`REJECTED`/`ABORTED`/`COMPLETED` 会被后端以「当前派车状态不可操作」拒绝）。
 
 - [ ] **Step 3: 脚本增加看板逻辑**
 
@@ -2059,7 +2082,8 @@ export function markAccidentVehicleSelfLeft(orderId, avId, remark) {
 
 ```javascript
   reassignAccidentVehicle,
-  releaseAccidentVehicle
+  releaseAccidentVehicle,
+  markAccidentVehicleSelfLeft
 ```
 
 在 `const previewSrc = ref('')` 之后追加：
@@ -2358,7 +2382,7 @@ Expected: 构建成功。
 
 1. `complete(orderId, rescuerId)` 原计划先调 `requireAllHandledBy` 再调 `requireAssignmentForRescuer`，会查两次派车；改为先取派车对象再复用。
 2. `validateSceneVehicles` 原签名被 `saveScene` 与新校验共用；明确改为三参数版本并整体替换。
-3. `forceAssign` / `forceRelease` SQL 追加 `handle_status='HANDLING'` 条件，避免对终态车辆误操作。
+3. `forceRelease` SQL 追加 `handle_status='HANDLING'` 条件，避免对终态车辆误操作；`forceAssign` 追加 `handle_status IN ('PENDING','HANDLING')` —— 既要挡住终态（`DONE`/`SELF_LEFT`），又要允许调度员把「待认领」的车指定给某台救援车（设计文档「待认领可直接指定」）。
 4. Task 4 的 `detainIn` 需要事故车 id，新增 `findAccidentVehicleByPlate` 复用既有车牌归一化工具 `PlateNos`。
 5. Task 8 的 `unhandledCount` 依赖 `displayAccidentVehicles`，后者在旧数据（无 `handleStatus`）下会返回 `undefined` 状态，`unhandledCount` 因此会把旧数据算作未处理 —— 已在 `claimStatusLabel` 中兜底为「待认领」，且旧数据只在历史已结束工单出现，不影响中止确认。
 

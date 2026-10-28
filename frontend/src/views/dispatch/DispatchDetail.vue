@@ -75,7 +75,7 @@
                       <template v-else>—</template>
                     </span>
                     <span v-if="av.claimedAt" class="claim-time">{{ formatTime(av.claimedAt) }}</span>
-                    <span v-if="av.id && claimActionable(av)" class="claim-actions" @click.stop>
+                    <span v-if="av.id && claimActionable(av) && claimBoardEditable" class="claim-actions" @click.stop>
                       <select
                         v-model="claimSelection[av.id]"
                         :disabled="!operableAssignments.length"
@@ -730,6 +730,11 @@ function claimActionable(av) {
   if (av.handleStatus === 'HANDLING') return true
   return av.handleStatus === 'PENDING' && !av.handleAssignmentId
 }
+
+/** 中止/已完成工单只读，看板不出写操作（避免对终态工单发起写入）。 */
+const claimBoardEditable = computed(() =>
+  ['PENDING', 'DISPATCHED', 'ACCEPTED'].includes(order.value?.status)
+)
 
 const unhandledCount = computed(() =>
   displayAccidentVehicles.value.filter(
