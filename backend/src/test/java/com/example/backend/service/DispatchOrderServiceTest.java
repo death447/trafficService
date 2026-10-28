@@ -650,10 +650,13 @@ class DispatchOrderServiceTest {
             return List.of(a);
         });
         when(assignmentMapper.countActiveByVehicleId(3L)).thenReturn(0);
+        // 本单事故车均已终态，工单才允许 COMPLETED
+        when(claimService.allHandled(9L)).thenReturn(true);
 
         service.complete(9L, 7L);
 
         assertEquals("COMPLETED", a.getStatus());
+        verify(claimService).requireAllHandledBy(9L, 1L);
         verify(rescueVehicleService).markIdle(3L);
         assertEquals("COMPLETED", order.getStatus());
     }
@@ -973,6 +976,12 @@ class DispatchOrderServiceTest {
         photo.setBizType("DAMAGE");
         photo.setFilePath("dispatch/1/a.jpg");
         when(mediaMapper.findByOrderId(1L)).thenReturn(List.of(photo));
+        DispatchAccidentVehicle accidentVehicle = new DispatchAccidentVehicle();
+        accidentVehicle.setId(91L);
+        accidentVehicle.setDispatchOrderId(1L);
+        accidentVehicle.setPlateNo("浙F12345");
+        List<DispatchAccidentVehicle> vehicles = List.of(accidentVehicle);
+        when(accidentVehicleMapper.findByOrderId(1L)).thenReturn(vehicles);
 
         DispatchOrder detail = service.findById(1L);
 
@@ -981,6 +990,9 @@ class DispatchOrderServiceTest {
         assertEquals("左前损伤", detail.getFieldRecord().getDamageDesc());
         assertEquals(1, detail.getMedias().size());
         assertEquals("DAMAGE", detail.getMedias().get(0).getBizType());
+        assertSame(vehicles, detail.getAccidentVehicles());
+        // 认领信息必须装饰在 mapper 返回的同一份列表上（原地 mutate），否则详情不显示认领人
+        verify(claimService).decorate(eq(1L), same(vehicles));
     }
 
     @Test
@@ -1046,6 +1058,9 @@ class DispatchOrderServiceTest {
 
         RuntimeException ex = assertThrows(RuntimeException.class, () -> service.complete(1L));
         assertTrue(ex.getMessage().contains("未处理"));
+        // 守卫必须先于任何写入，否则旁路可在校验前落库
+        verify(assignmentMapper, never()).update(any());
+        verify(dispatchOrderMapper, never()).update(any());
     }
 
     @Test
@@ -1058,9 +1073,127 @@ class DispatchOrderServiceTest {
         a.setStatus("COMPLETED");
         when(dispatchOrderMapper.findById(1L)).thenReturn(order);
         when(assignmentMapper.findByOrderId(1L)).thenReturn(List.of(a));
+        // 事故车均已终态，整单完成前置校验通过后 refresh 才能落 COMPLETED
+        when(claimService.allHandled(1L)).thenReturn(true);
 
         assertDoesNotThrow(() -> service.complete(1L));
         verify(dispatchOrderMapper).update(order);
+        assertEquals("COMPLETED", order.getStatus());
+    }
+
+    @Test
+    void refreshOrderStatusStaysPendingWhenAccidentVehiclesUnhandled() {
+        DispatchOrder order = new DispatchOrder();
+        order.setId(1L);
+        order.setStatus("ACCEPTED");
+        order.setVehicleId(5L);
+        order.setRescuerId(9L);
+        DispatchVehicleAssignment a = new DispatchVehicleAssignment();
+        a.setId(50L);
+        a.setDispatchOrderId(1L);
+        a.setVehicleId(5L);
+        a.setRescuerId(9L);
+        a.setStatus("COMPLETED");
+        when(dispatchOrderMapper.findById(1L)).thenReturn(order);
+        when(assignmentMapper.findByOrderId(1L)).thenReturn(List.of(a));
+        when(claimService.allHandled(1L)).thenReturn(false);
+
+        service.refreshOrderStatus(1L);
+
+        assertEquals("PENDING", order.getStatus());
+        assertNull(order.getCompletedAt());
+        assertNull(order.getVehicleId());
+        assertNull(order.getRescuerId());
+    }
+
+    @Test
+    void rejectDoesNotCompleteOrderWhenAccidentVehiclesUnhandled() {
+        DispatchOrder order = new DispatchOrder();
+        order.setId(1L);
+        order.setStatus("DISPATCHED");
+        DispatchVehicleAssignment done = new DispatchVehicleAssignment();
+        done.setId(50L);
+        done.setDispatchOrderId(1L);
+        done.setVehicleId(5L);
+        done.setStatus("COMPLETED");
+        DispatchVehicleAssignment rejecting = new DispatchVehicleAssignment();
+        rejecting.setId(51L);
+        rejecting.setDispatchOrderId(1L);
+        rejecting.setVehicleId(6L);
+        rejecting.setRescuerId(9L);
+        rejecting.setStatus("DISPATCHED");
+        // 事故车 A 已随赋值 50 拖离（DONE），事故车 B 仍 PENDING：
+        // 判定完全委托给 claimService，故以 allHandled=false 表达 B 未处理。
+        when(claimService.allHandled(1L)).thenReturn(false);
+        when(dispatchOrderMapper.findById(1L)).thenReturn(order);
+        when(assignmentMapper.findByOrderIdAndRescuerId(1L, 9L)).thenReturn(rejecting);
+        when(assignmentMapper.update(any())).thenReturn(1);
+        when(assignmentMapper.findByOrderId(1L)).thenAnswer(inv -> List.of(done, rejecting));
+        when(assignmentMapper.countActiveByVehicleId(6L)).thenReturn(0);
+
+        service.reject(1L, 9L, "车辆故障");
+
+        assertEquals("REJECTED", rejecting.getStatus());
+        // 全部赋值终态且有 COMPLETED，但 B 未处理 → 不能算完成，回 PENDING 可再派
+        assertEquals("PENDING", order.getStatus());
+        assertNull(order.getCompletedAt());
+        verify(claimService).allHandled(1L);
+    }
+
+    @Test
+    void mobileCompleteDoesNotCompleteOrderWhenOtherAccidentVehiclesUnhandled() {
+        DispatchOrder order = new DispatchOrder();
+        order.setId(1L);
+        order.setStatus("ACCEPTED");
+        DispatchVehicleAssignment mine = new DispatchVehicleAssignment();
+        mine.setId(10L);
+        mine.setDispatchOrderId(1L);
+        mine.setVehicleId(5L);
+        mine.setRescuerId(9L);
+        mine.setStatus("ACCEPTED");
+        mine.setCheckedInAt(LocalDateTime.now());
+        // 本人认领的事故车已处理（requireAllHandledBy 通过），另一辆事故车仍 PENDING。
+        when(claimService.allHandled(1L)).thenReturn(false);
+        when(dispatchOrderMapper.findById(1L)).thenReturn(order);
+        when(assignmentMapper.findByOrderIdAndRescuerId(1L, 9L)).thenReturn(mine);
+        when(assignmentMapper.update(any())).thenReturn(1);
+        when(assignmentMapper.findByOrderId(1L)).thenReturn(List.of(mine));
+        when(assignmentMapper.countActiveByVehicleId(5L)).thenReturn(0);
+
+        service.complete(1L, 9L);
+
+        assertEquals("COMPLETED", mine.getStatus());
+        verify(claimService).requireAllHandledBy(1L, 10L);
+        // 赋值完成，但工单尚有事故车未处理 → 工单不能 COMPLETED
+        assertEquals("PENDING", order.getStatus());
+        assertNull(order.getCompletedAt());
+        verify(claimService).allHandled(1L);
+        verify(rescueVehicleService).markIdle(5L);
+    }
+
+    @Test
+    void abortReleasesClaimsOfEachAssignment() {
+        DispatchOrder order = new DispatchOrder();
+        order.setId(1L);
+        order.setStatus("DISPATCHED");
+        DispatchVehicleAssignment a1 = new DispatchVehicleAssignment();
+        a1.setId(10L);
+        a1.setVehicleId(5L);
+        a1.setStatus("DISPATCHED");
+        DispatchVehicleAssignment a2 = new DispatchVehicleAssignment();
+        a2.setId(11L);
+        a2.setVehicleId(6L);
+        a2.setStatus("ACCEPTED");
+        when(dispatchOrderMapper.findById(1L)).thenReturn(order);
+        when(assignmentMapper.findByOrderId(1L)).thenReturn(List.of(a1, a2));
+        when(assignmentMapper.update(any())).thenReturn(1);
+        when(assignmentMapper.countActiveByVehicleId(5L)).thenReturn(0);
+        when(assignmentMapper.countActiveByVehicleId(6L)).thenReturn(0);
+
+        service.abort(1L, "现场取消");
+
+        verify(claimService).releaseAllByAssignment(1L, 10L);
+        verify(claimService).releaseAllByAssignment(1L, 11L);
     }
 
     @Test

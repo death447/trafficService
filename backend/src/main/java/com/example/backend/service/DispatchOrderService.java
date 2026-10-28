@@ -525,6 +525,7 @@ public class DispatchOrderService {
             if ("DISPATCHED".equals(a.getStatus()) || "ACCEPTED".equals(a.getStatus())) {
                 a.setStatus("ABORTED");
                 assignmentMapper.update(a);
+                claimService.releaseAllByAssignment(orderId, a.getId());
                 vehicleIds.add(a.getVehicleId());
             }
         }
@@ -572,13 +573,13 @@ public class DispatchOrderService {
                 order.setStatus("ACCEPTED");
             }
             order.setCompletedAt(null);
-        } else if (anyCompleted) {
+        } else if (anyCompleted && claimService.allHandled(orderId)) {
             order.setStatus("COMPLETED");
             if (order.getCompletedAt() == null) {
                 order.setCompletedAt(LocalDateTime.now());
             }
         } else {
-            // 全部 REJECTED/ABORTED 且无完成 → 回 PENDING 可再派
+            // 全部终态但无完成，或仍有事故车未拖离/驶离 → 回 PENDING 可再派
             order.setStatus("PENDING");
             order.setCompletedAt(null);
             order.setVehicleId(null);
