@@ -11,16 +11,21 @@ import com.example.backend.dto.RejectRequest;
 import com.example.backend.dto.RescuerProfileUpdateRequest;
 import com.example.backend.dto.RescuerTaskDetail;
 import com.example.backend.dto.SceneRequest;
+import com.example.backend.dto.SelfLeftRequest;
 import com.example.backend.entity.DetainMedia;
 import com.example.backend.entity.DetainedVehicle;
+import com.example.backend.entity.DispatchAccidentVehicle;
 import com.example.backend.entity.DispatchMedia;
 import com.example.backend.entity.DispatchOrder;
+import com.example.backend.entity.DispatchVehicleAssignment;
 import com.example.backend.entity.ParkingArea;
 import com.example.backend.entity.ParkingLot;
 import com.example.backend.entity.RescueVehicle;
 import com.example.backend.entity.User;
+import com.example.backend.mapper.DispatchVehicleAssignmentMapper;
 import com.example.backend.mapper.UserMapper;
 import com.example.backend.security.CustomUserDetails;
+import com.example.backend.service.AccidentVehicleClaimService;
 import com.example.backend.service.DispatchOrderService;
 import com.example.backend.service.RescuerMobileService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -45,6 +50,12 @@ public class RescuerMobileController {
 
     @Autowired
     private UserMapper userMapper;
+
+    @Autowired
+    private DispatchVehicleAssignmentMapper assignmentMapper;
+
+    @Autowired
+    private AccidentVehicleClaimService claimService;
 
     @GetMapping("/profile")
     @PreAuthorize("hasAuthority('rescuer:profile')")
@@ -283,6 +294,64 @@ public class RescuerMobileController {
             rescuerMobileService.getTask(userId, id);
             dispatchOrderService.complete(id, userId);
             return Result.success(rescuerMobileService.getTask(userId, id).getOrder());
+        } catch (RuntimeException e) {
+            return Result.error(e.getMessage());
+        }
+    }
+
+    private Long currentAssignmentId(Long orderId) {
+        DispatchVehicleAssignment a = assignmentMapper.findByOrderIdAndRescuerId(orderId, currentUserId());
+        if (a == null) {
+            throw new RuntimeException("无权操作该工单");
+        }
+        return a.getId();
+    }
+
+    @PostMapping("/tasks/{orderId}/accident-vehicles/{avId}/claim")
+    @PreAuthorize("hasAuthority('rescuer:claim')")
+    public Result<DispatchAccidentVehicle> claimAccidentVehicle(
+            @PathVariable Long orderId, @PathVariable Long avId) {
+        try {
+            Long assignmentId = currentAssignmentId(orderId);
+            return Result.success(claimService.claim(orderId, avId, assignmentId));
+        } catch (RuntimeException e) {
+            return Result.error(e.getMessage());
+        }
+    }
+
+    @PostMapping("/tasks/{orderId}/accident-vehicles/{avId}/release")
+    @PreAuthorize("hasAuthority('rescuer:claim')")
+    public Result<Void> releaseAccidentVehicle(
+            @PathVariable Long orderId, @PathVariable Long avId) {
+        try {
+            claimService.release(orderId, avId, currentAssignmentId(orderId));
+            return Result.success(null);
+        } catch (RuntimeException e) {
+            return Result.error(e.getMessage());
+        }
+    }
+
+    @PostMapping("/tasks/{orderId}/accident-vehicles/{avId}/done")
+    @PreAuthorize("hasAuthority('rescuer:scene')")
+    public Result<Void> markAccidentVehicleDone(
+            @PathVariable Long orderId, @PathVariable Long avId) {
+        try {
+            claimService.markDone(orderId, avId, currentAssignmentId(orderId));
+            return Result.success(null);
+        } catch (RuntimeException e) {
+            return Result.error(e.getMessage());
+        }
+    }
+
+    @PostMapping("/tasks/{orderId}/accident-vehicles/{avId}/self-left")
+    @PreAuthorize("hasAuthority('rescuer:scene')")
+    public Result<Void> markAccidentVehicleSelfLeft(
+            @PathVariable Long orderId, @PathVariable Long avId,
+            @RequestBody SelfLeftRequest request) {
+        try {
+            String remark = request == null ? null : request.getRemark();
+            claimService.markSelfLeft(orderId, avId, currentAssignmentId(orderId), remark);
+            return Result.success(null);
         } catch (RuntimeException e) {
             return Result.error(e.getMessage());
         }

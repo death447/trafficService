@@ -5,8 +5,11 @@ import com.example.backend.common.Result;
 import com.example.backend.dto.AbortDispatchRequest;
 import com.example.backend.dto.AssignDispatchRequest;
 import com.example.backend.dto.DispatchOverview;
+import com.example.backend.dto.ReassignAccidentVehicleRequest;
+import com.example.backend.dto.SelfLeftRequest;
 import com.example.backend.entity.DispatchOrder;
 import com.example.backend.security.CustomUserDetails;
+import com.example.backend.service.AccidentVehicleClaimService;
 import com.example.backend.service.DispatchOrderService;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -23,6 +26,9 @@ public class DispatchController {
 
     @Autowired
     private DispatchOrderService dispatchOrderService;
+
+    @Autowired
+    private AccidentVehicleClaimService claimService;
 
     @GetMapping("/list")
     @PreAuthorize("hasAuthority('dispatch:query')")
@@ -120,6 +126,49 @@ public class DispatchController {
         try {
             dispatchOrderService.abort(id, request.getAbortReason());
             return Result.success(dispatchOrderService.findById(id));
+        } catch (RuntimeException e) {
+            return Result.error(e.getMessage());
+        }
+    }
+
+    @PostMapping("/{orderId}/accident-vehicles/{avId}/reassign")
+    @PreAuthorize("hasAuthority('dispatch:dispatch')")
+    public Result<Void> reassignAccidentVehicle(
+            @PathVariable Long orderId,
+            @PathVariable Long avId,
+            @RequestBody ReassignAccidentVehicleRequest request) {
+        try {
+            if (request == null || request.getAssignmentId() == null) {
+                return Result.error("请选择救援车辆");
+            }
+            claimService.reassign(orderId, avId, request.getAssignmentId());
+            return Result.success(null);
+        } catch (RuntimeException e) {
+            return Result.error(e.getMessage());
+        }
+    }
+
+    @PostMapping("/{orderId}/accident-vehicles/{avId}/release")
+    @PreAuthorize("hasAuthority('dispatch:dispatch')")
+    public Result<Void> releaseAccidentVehicle(
+            @PathVariable Long orderId, @PathVariable Long avId) {
+        try {
+            claimService.forceRelease(orderId, avId, "调度员释放");
+            return Result.success(null);
+        } catch (RuntimeException e) {
+            return Result.error(e.getMessage());
+        }
+    }
+
+    @PostMapping("/{orderId}/accident-vehicles/{avId}/self-left")
+    @PreAuthorize("hasAuthority('dispatch:edit')")
+    public Result<Void> markAccidentVehicleSelfLeft(
+            @PathVariable Long orderId, @PathVariable Long avId,
+            @RequestBody SelfLeftRequest request) {
+        try {
+            String remark = request == null ? null : request.getRemark();
+            claimService.markSelfLeft(orderId, avId, null, remark);
+            return Result.success(null);
         } catch (RuntimeException e) {
             return Result.error(e.getMessage());
         }
