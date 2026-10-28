@@ -16,6 +16,7 @@ import com.example.backend.mapper.DispatchAccidentVehicleMapper;
 import com.example.backend.mapper.DispatchOrderMapper;
 import com.example.backend.mapper.DispatchVehicleAssignmentMapper;
 import com.example.backend.mapper.UserMapper;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -47,6 +48,16 @@ class DispatchOrderServiceTest {
     @Mock AccidentVehicleClaimService claimService;
     @Mock com.example.backend.support.SceneVehicleAssembler sceneVehicleAssembler;
     @InjectMocks DispatchOrderService service;
+
+    /**
+     * refreshOrderStatus 新增事故车终态守卫后，Mockito mock 的 allHandled 默认返回 false，
+     * 会把所有“工单应完成”的既有用例打回 PENDING。这里默认视为已处理完，
+     * 需要新行为的用例再以显式 when(claimService.allHandled(<id>)).thenReturn(false) 覆盖。
+     */
+    @BeforeEach
+    void defaultAccidentVehiclesHandled() {
+        lenient().when(claimService.allHandled(anyLong())).thenReturn(true);
+    }
 
     private DispatchOrder basePendingOrder() {
         DispatchOrder order = new DispatchOrder();
@@ -1107,7 +1118,7 @@ class DispatchOrderServiceTest {
     }
 
     @Test
-    void rejectDoesNotCompleteOrderWhenAccidentVehiclesUnhandled() {
+    void rejectKeepsOrderOpenWhenAccidentVehiclesRemainUnhandled() {
         DispatchOrder order = new DispatchOrder();
         order.setId(1L);
         order.setStatus("DISPATCHED");

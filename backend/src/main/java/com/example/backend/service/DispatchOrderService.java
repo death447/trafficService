@@ -573,10 +573,18 @@ public class DispatchOrderService {
                 order.setStatus("ACCEPTED");
             }
             order.setCompletedAt(null);
-        } else if (anyCompleted && claimService.allHandled(orderId)) {
-            order.setStatus("COMPLETED");
-            if (order.getCompletedAt() == null) {
-                order.setCompletedAt(LocalDateTime.now());
+        } else if (anyCompleted) {
+            if (claimService.allHandled(orderId)) {
+                order.setStatus("COMPLETED");
+                if (order.getCompletedAt() == null) {
+                    order.setCompletedAt(LocalDateTime.now());
+                }
+            } else {
+                // 仍有事故车未拖离/驶离：不能算完成，回到待派车由调度员处理
+                order.setStatus("PENDING");
+                order.setCompletedAt(null);
+                order.setVehicleId(null);
+                order.setRescuerId(null);
             }
         } else {
             // 全部终态但无完成，或仍有事故车未拖离/驶离 → 回 PENDING 可再派
