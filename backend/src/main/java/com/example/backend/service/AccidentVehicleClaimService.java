@@ -111,7 +111,7 @@ public class AccidentVehicleClaimService {
         requireAssignment(orderId, toAssignmentId, false);
         DispatchAccidentVehicle av = requireAccidentVehicle(orderId, accidentVehicleId);
         if (DONE.equals(av.getHandleStatus()) || SELF_LEFT.equals(av.getHandleStatus())) {
-            throw new RuntimeException("该事故车已完成处理，请先释放后再改派：" + av.getPlateNo());
+            throw new RuntimeException("事故车已完成，不能改派：" + av.getPlateNo());
         }
         if (accidentVehicleMapper.forceAssign(orderId, accidentVehicleId, toAssignmentId) == 0) {
             throw new RuntimeException("改派失败，仅处理中的事故车可改派：" + av.getPlateNo());
@@ -122,7 +122,7 @@ public class AccidentVehicleClaimService {
     @Transactional
     public void markDone(Long orderId, Long accidentVehicleId, Long assignmentId) {
         DispatchAccidentVehicle av = requireClaimedBy(orderId, accidentVehicleId, assignmentId);
-        if (DONE.equals(av.getHandleStatus())) {
+        if (DONE.equals(av.getHandleStatus()) || SELF_LEFT.equals(av.getHandleStatus())) {
             return;
         }
         accidentVehicleMapper.updateHandleStatus(accidentVehicleId, DONE, null);
@@ -300,8 +300,19 @@ public class AccidentVehicleClaimService {
         if (mediaMapper.countDamageByOrderAndAccidentVehicle(orderId, av.getId()) > 0) {
             return true;
         }
-        DetainedVehicle dv = detainedVehicleMapper.findInYardByDispatchOrderId(orderId);
-        return dv != null && dv.getPlateNo() != null && av.getPlateNo() != null
-                && PlateNos.normalize(dv.getPlateNo()).equals(PlateNos.normalize(av.getPlateNo()));
+        String plate = PlateNos.normalize(av.getPlateNo());
+        if (plate.isEmpty()) {
+            return false;
+        }
+        List<DetainedVehicle> inYard = detainedVehicleMapper.findAllInYardByDispatchOrderId(orderId);
+        if (inYard == null) {
+            return false;
+        }
+        for (DetainedVehicle dv : inYard) {
+            if (dv != null && plate.equals(PlateNos.normalize(dv.getPlateNo()))) {
+                return true;
+            }
+        }
+        return false;
     }
 }

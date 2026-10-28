@@ -1,5 +1,6 @@
 package com.example.backend.service;
 
+import com.example.backend.entity.DetainedVehicle;
 import com.example.backend.entity.DispatchAccidentVehicle;
 import com.example.backend.entity.DispatchVehicleAssignment;
 import com.example.backend.entity.RescueVehicle;
@@ -70,6 +71,7 @@ class AccidentVehicleClaimServiceTest {
 
         assertEquals("HANDLING", result.getHandleStatus());
         assertEquals(50L, result.getHandleAssignmentId());
+        verify(accidentVehicleMapper).claimIfFree(1L, 12L, 50L);
     }
 
     @Test
@@ -138,7 +140,7 @@ class AccidentVehicleClaimServiceTest {
         when(sceneVehicleMapper.countByOrderAndAccidentVehicle(1L, 12L)).thenReturn(1);
 
         RuntimeException ex = assertThrows(RuntimeException.class, () -> service.release(1L, 12L, 50L));
-        assertTrue(ex.getMessage().contains("不能释放"));
+        assertTrue(ex.getMessage().contains("已有现场或入库记录"));
     }
 
     @Test
@@ -185,5 +187,95 @@ class AccidentVehicleClaimServiceTest {
         RuntimeException ex = assertThrows(RuntimeException.class,
                 () -> service.markSelfLeft(1L, 12L, 50L, "  "));
         assertEquals("请填写免拖原因", ex.getMessage());
+    }
+
+    @Test
+    void releaseRefusesWhenAnyInYardRecordMatchesPlate() {
+        when(assignmentMapper.findById(50L)).thenReturn(assignment(50L, "ACCEPTED", true));
+        when(accidentVehicleMapper.findById(12L)).thenReturn(vehicle(12L, "浙F765531", "HANDLING", 50L));
+        when(sceneVehicleMapper.countByOrderAndAccidentVehicle(1L, 12L)).thenReturn(0);
+        when(mediaMapper.countDamageByOrderAndAccidentVehicle(1L, 12L)).thenReturn(0);
+        DetainedVehicle otherVehicle = new DetainedVehicle();
+        otherVehicle.setId(31L);
+        otherVehicle.setPlateNo("浙F666551");
+        DetainedVehicle mine = new DetainedVehicle();
+        mine.setId(30L);
+        mine.setPlateNo("浙 F765 531");
+        when(detainedVehicleMapper.findAllInYardByDispatchOrderId(1L))
+                .thenReturn(List.of(otherVehicle, mine));
+
+        RuntimeException ex = assertThrows(RuntimeException.class, () -> service.release(1L, 12L, 50L));
+
+        assertTrue(ex.getMessage().contains("已有现场或入库记录"));
+        verify(accidentVehicleMapper, never()).release(12L, 50L);
+    }
+
+    @Test
+    void requireClaimedByRejectsAnotherAssignment() {
+        when(accidentVehicleMapper.findById(12L)).thenReturn(vehicle(12L, "浙F765531", "HANDLING", 60L));
+
+        RuntimeException ex = assertThrows(RuntimeException.class,
+                () -> service.requireClaimedBy(1L, 12L, 50L));
+
+        assertTrue(ex.getMessage().contains("请先认领该事故车"));
+
+        DispatchAccidentVehicle held = assertDoesNotThrow(() -> service.requireClaimedBy(1L, 12L, 60L));
+        assertEquals(60L, held.getHandleAssignmentId());
+    }
+
+    @Test
+    void decorateFillsResolverNameAndVehiclePlate() {
+        DispatchAccidentVehicle held = vehicle(12L, "浙F765531", "HANDLING", 50L);
+        DispatchAccidentVehicle unheld = vehicle(13L, "浙F666551", "PENDING", null);
+        when(assignmentMapper.findByOrderId(1L)).thenReturn(List.of(assignment(50L, "ACCEPTED", true)));
+        RescueVehicle rescueVehicle = new RescueVehicle();
+        rescueVehicle.setId(5L);
+        rescueVehicle.setPlateNo("浙F12345");
+        when(rescueVehicleMapper.findById(5L)).thenReturn(rescueVehicle);
+        User driver = new User();
+        driver.setId(9L);
+        driver.setRealName("张师傅");
+        when(userMapper.findById(9L)).thenReturn(driver);
+
+        service.decorate(1L, List.of(held, unheld));
+
+        assertEquals("浙F12345", held.getHandleVehiclePlate());
+        assertEquals("张师傅", held.getHandleRescuerName());
+        assertNull(unheld.getHandleVehiclePlate());
+        assertNull(unheld.getHandleRescuerName());
+    }
+
+    @Test
+    void decorateToleratesVehicleWithoutClaimant() {
+        DispatchAccidentVehicle backfilled = vehicle(12L, "浙F765531", "DONE", null);
+        when(assignmentMapper.findByOrderId(1L)).thenReturn(List.of());
+
+        assertDoesNotThrow(() -> service.decorate(1L, List.of(backfilled)));
+
+        assertNull(backfilled.getHandleVehiclePlate());
+        assertNull(backfilled.getHandleRescuerName());
+        verifyNoInteractions(rescueVehicleMapper, userMapper);
+    }
+
+    @Test
+    void markDoneIsNoOpForSelfLeft() {
+        DispatchAccidentVehicle selfLeft = vehicle(12L, "浙F765531", "SELF_LEFT", 50L);
+        selfLeft.setHandleRemark("车主自行驶离");
+        when(accidentVehicleMapper.findById(12L)).thenReturn(selfLeft);
+
+        service.markDone(1L, 12L, 50L);
+
+        verify(accidentVehicleMapper, never()).updateHandleStatus(anyLong(), anyString(), any());
+        assertEquals("车主自行驶离", selfLeft.getHandleRemark());
+    }
+
+    @Test
+    void markDoneRejectsUnclaimedVehicle() {
+        when(accidentVehicleMapper.findById(12L)).thenReturn(vehicle(12L, "浙F765531", "HANDLING", 60L));
+
+        RuntimeException ex = assertThrows(RuntimeException.class, () -> service.markDone(1L, 12L, 50L));
+
+        assertTrue(ex.getMessage().contains("请先认领该事故车"));
+        verify(accidentVehicleMapper, never()).updateHandleStatus(anyLong(), anyString(), any());
     }
 }
