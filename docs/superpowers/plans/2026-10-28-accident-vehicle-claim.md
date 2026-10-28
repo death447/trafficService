@@ -228,7 +228,7 @@ git commit -m "feat(db): 事故车认领字段与权限 rescuer:claim"
   - `DispatchAccidentVehicleMapper.release(Long id, Long assignmentId): int`
   - `DispatchAccidentVehicleMapper.releaseAllByAssignment(Long orderId, Long assignmentId): int`
   - `DispatchAccidentVehicleMapper.forceAssign(Long orderId, Long id, Long assignmentId): int`
-  - `DispatchAccidentVehicleMapper.forceRelease(Long orderId, Long id): int`
+  - `DispatchAccidentVehicleMapper.forceRelease(Long orderId, Long id, String remark): int`
   - `DispatchAccidentVehicleMapper.updateHandleStatus(Long id, String status, String remark): int`
   - `DispatchSceneVehicleMapper.deleteByOrderAndAccidentVehicleIds(Long orderId, List<Long> accidentVehicleIds): int`
   - `DispatchSceneVehicleMapper.countByOrderAndAccidentVehicle(Long orderId, Long accidentVehicleId): int`
@@ -766,7 +766,7 @@ public class AccidentVehicleClaimService {
         requireAssignment(orderId, toAssignmentId, false);
         DispatchAccidentVehicle av = requireAccidentVehicle(orderId, accidentVehicleId);
         if (DONE.equals(av.getHandleStatus()) || SELF_LEFT.equals(av.getHandleStatus())) {
-            throw new RuntimeException("该事故车已完成处理，请先释放后再改派：" + av.getPlateNo());
+            throw new RuntimeException("事故车已完成，不能改派：" + av.getPlateNo());
         }
         if (accidentVehicleMapper.forceAssign(orderId, accidentVehicleId, toAssignmentId) == 0) {
             throw new RuntimeException("改派失败，仅处理中的事故车可改派：" + av.getPlateNo());
@@ -777,7 +777,7 @@ public class AccidentVehicleClaimService {
     @Transactional
     public void markDone(Long orderId, Long accidentVehicleId, Long assignmentId) {
         DispatchAccidentVehicle av = requireClaimedBy(orderId, accidentVehicleId, assignmentId);
-        if (DONE.equals(av.getHandleStatus())) {
+        if (DONE.equals(av.getHandleStatus()) || SELF_LEFT.equals(av.getHandleStatus())) {
             return;
         }
         accidentVehicleMapper.updateHandleStatus(accidentVehicleId, DONE, null);
@@ -955,9 +955,16 @@ public class AccidentVehicleClaimService {
         if (mediaMapper.countDamageByOrderAndAccidentVehicle(orderId, av.getId()) > 0) {
             return true;
         }
-        DetainedVehicle dv = detainedVehicleMapper.findInYardByDispatchOrderId(orderId);
-        return dv != null && dv.getPlateNo() != null && av.getPlateNo() != null
-                && PlateNos.normalize(dv.getPlateNo()).equals(PlateNos.normalize(av.getPlateNo()));
+        String needle = PlateNos.normalize(av.getPlateNo());
+        if (needle.isEmpty()) {
+            return false;
+        }
+        for (DetainedVehicle dv : detainedVehicleMapper.findAllInYardByDispatchOrderId(orderId)) {
+            if (dv != null && needle.equals(PlateNos.normalize(dv.getPlateNo()))) {
+                return true;
+            }
+        }
+        return false;
     }
 }
 ```
@@ -970,7 +977,7 @@ Run:
 $env:JAVA_HOME='C:\Program Files\Java\jdk-17'; Set-Location d:\cursorworkspace\backend; & ..\.tools\apache-maven\bin\mvn.cmd -q -Dtest=AccidentVehicleClaimServiceTest test
 ```
 
-Expected: `Tests run: 13, Failures: 0, Errors: 0`
+Expected: focused `AccidentVehicleClaimServiceTest` all green (12 initial tests)
 
 - [ ] **Step 5: 提交**
 
@@ -1018,6 +1025,12 @@ import com.example.backend.mapper.DetainedVehicleMapper;
         DispatchVehicleAssignment a = assignment("ACCEPTED");
         when(assignmentMapper.findByOrderIdAndRescuerId(1L, 9L)).thenReturn(a);
         when(fieldRecordMapper.findByAssignmentId(50L)).thenReturn(null);
+
+        DispatchAccidentVehicle av = new DispatchAccidentVehicle();
+        av.setId(12L);
+        av.setDispatchOrderId(1L);
+        av.setPlateNo("浙F765531");
+        when(accidentVehicleMapper.findByOrderId(1L)).thenReturn(java.util.List.of(av));
 
         SceneVehicleItem item = new SceneVehicleItem();
         item.setAccidentVehicleId(12L);
