@@ -31,3 +31,15 @@ export function abortDispatch(id, data) {
 export function getDispatchOverview() {
   return request.get('/dispatch/overview')
 }
+
+export function reassignAccidentVehicle(orderId, avId, assignmentId) {
+  return request.post(`/dispatch/${orderId}/accident-vehicles/${avId}/reassign`, { assignmentId })
+}
+
+export function releaseAccidentVehicle(orderId, avId) {
+  return request.post(`/dispatch/${orderId}/accident-vehicles/${avId}/release`)
+}
+
+export function markAccidentVehicleSelfLeft(orderId, avId, remark) {
+  return request.post(`/dispatch/${orderId}/accident-vehicles/${avId}/self-left`, { remark })
+}

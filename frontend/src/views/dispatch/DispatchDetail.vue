@@ -54,6 +54,55 @@
                 </ul>
                 <strong v-else>—</strong>
               </div>
+              <div v-if="displayAccidentVehicles.length" class="span-2">
+                <span class="label">事故车认领</span>
+                <ul class="claim-list">
+                  <li
+                    v-for="(av, idx) in displayAccidentVehicles"
+                    :key="av.id || `av-${idx}`"
+                    class="claim-item"
+                  >
+                    <span class="claim-plate">{{ av.plateNo || '—' }}</span>
+                    <span class="claim-type">{{ av.vehicleTypeName || '未选车型' }}</span>
+                    <span :class="['badge', claimBadgeClass(av.handleStatus)]">
+                      {{ claimStatusLabel(av.handleStatus) }}
+                    </span>
+                    <span class="claim-owner">
+                      <template v-if="av.handleAssignmentId">
+                        {{ av.handleVehiclePlate || '—' }}
+                        <template v-if="av.handleRescuerName"> / {{ av.handleRescuerName }}</template>
+                      </template>
+                      <template v-else>—</template>
+                    </span>
+                    <span v-if="av.id" class="claim-actions" @click.stop>
+                      <select
+                        v-if="!av.handleAssignmentId"
+                        v-model="claimSelection[av.id]"
+                        :disabled="!order.assignments?.length"
+                      >
+                        <option value="">选择救援车辆</option>
+                        <option v-for="a in order.assignments" :key="a.id" :value="a.id">
+                          {{ a.vehiclePlate || a.vehicleId }}
+                        </option>
+                      </select>
+                      <button
+                        v-if="!av.handleAssignmentId"
+                        type="button"
+                        class="secondary"
+                        :disabled="!claimSelection[av.id] || claimActing === av.id"
+                        @click="onReassign(av)"
+                      >指定</button>
+                      <button
+                        v-else-if="av.handleStatus === 'HANDLING'"
+                        type="button"
+                        class="secondary"
+                        :disabled="claimActing === av.id"
+                        @click="onForceRelease(av)"
+                      >释放</button>
+                    </span>
+                  </li>
+                </ul>
+              </div>
               <div>
                 <span class="label">调度员</span>
                 <strong>{{ order.dispatcherName || order.dispatcherId || '—' }}</strong>
@@ -474,7 +523,9 @@ import {
   updateDispatch,
   assignDispatch,
   completeDispatch,
-  abortDispatch
+  abortDispatch,
+  reassignAccidentVehicle,
+  releaseAccidentVehicle
 } from '../../api/dispatch'
 import { nearbyVehicles, listVehicles, getVehicle } from '../../api/vehicle'
 import { listEnabledVehicleTypes } from '../../api/vehicleType'
@@ -506,6 +557,8 @@ const editAccidentVehicles = reactive([])
 const savingEdit = ref(false)
 const editError = ref('')
 const previewSrc = ref('')
+const claimSelection = reactive({})
+const claimActing = ref(null)
 
 const displayAccidentVehicles = computed(() => {
   const o = order.value
@@ -630,6 +683,57 @@ function statusLabel(status) {
 
 function assignmentStatusLabel(status) {
   return statusLabels[status] || status || '—'
+}
+
+function claimStatusLabel(status) {
+  const map = {
+    PENDING: '待认领',
+    HANDLING: '处理中',
+    DONE: '已拖离',
+    SELF_LEFT: '自行驶离'
+  }
+  return map[status] || '待认领'
+}
+
+function claimBadgeClass(status) {
+  if (status === 'DONE' || status === 'SELF_LEFT') return 'badge-success'
+  if (status === 'HANDLING') return 'badge-info'
+  return 'badge-muted'
+}
+
+const unhandledCount = computed(() =>
+  displayAccidentVehicles.value.filter(
+    (av) => av.handleStatus !== 'DONE' && av.handleStatus !== 'SELF_LEFT'
+  ).length
+)
+
+async function onReassign(av) {
+  const assignmentId = claimSelection[av.id]
+  if (!assignmentId) return
+  claimActing.value = av.id
+  actionError.value = ''
+  try {
+    await reassignAccidentVehicle(id.value, av.id, assignmentId)
+    claimSelection[av.id] = ''
+    await loadOrder()
+  } catch (e) {
+    actionError.value = e.response?.data?.message || e.message || '改派失败'
+  } finally {
+    claimActing.value = null
+  }
+}
+
+async function onForceRelease(av) {
+  claimActing.value = av.id
+  actionError.value = ''
+  try {
+    await releaseAccidentVehicle(id.value, av.id)
+    await loadOrder()
+  } catch (e) {
+    actionError.value = e.response?.data?.message || e.message || '释放失败'
+  } finally {
+    claimActing.value = null
+  }
 }
 
 function statusBadgeClass(status) {
@@ -1035,6 +1139,10 @@ async function onComplete() {
 function openAbort() {
   abortReason.value = ''
   abortError.value = ''
+  if (unhandledCount.value > 0) {
+    const ok = window.confirm(`仍有 ${unhandledCount.value} 辆事故车未处理，确认中止工单？`)
+    if (!ok) return
+  }
   abortVisible.value = true
 }
 
@@ -1588,5 +1696,50 @@ onBeforeUnmount(() => {
   .info-grid .span-2 {
     grid-column: auto;
   }
+}
+
+.claim-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.claim-item {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.claim-plate {
+  font-weight: 600;
+}
+
+.claim-type {
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+}
+
+.claim-owner {
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+}
+
+.claim-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-left: auto;
+}
+
+.claim-actions select {
+  padding: 0.25rem 0.4rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  font-family: inherit;
+  font-size: 0.8rem;
 }
 </style>
