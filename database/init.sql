@@ -391,6 +391,35 @@ CREATE TABLE `dispatch_order_evaluation` (
   UNIQUE KEY `uk_dispatch_order_id` (`dispatch_order_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='交警工单评价';
 
+CREATE TABLE `sys_oper_log` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT,
+  `module` VARCHAR(50) NOT NULL COMMENT '模块名',
+  `action` VARCHAR(50) NOT NULL COMMENT '操作名',
+  `biz_type` VARCHAR(50) DEFAULT NULL COMMENT '业务类型',
+  `biz_id` BIGINT DEFAULT NULL COMMENT '业务主键',
+  `biz_no` VARCHAR(64) DEFAULT NULL COMMENT '业务单号',
+  `operator_id` BIGINT DEFAULT NULL COMMENT '操作人 id',
+  `operator_name` VARCHAR(50) DEFAULT NULL COMMENT '操作人账号快照',
+  `operator_real_name` VARCHAR(50) DEFAULT NULL COMMENT '操作人姓名快照',
+  `operator_type` VARCHAR(20) DEFAULT NULL COMMENT 'PC/MOBILE',
+  `request_method` VARCHAR(10) DEFAULT NULL,
+  `request_url` VARCHAR(300) DEFAULT NULL,
+  `class_method` VARCHAR(200) DEFAULT NULL,
+  `request_params` TEXT COMMENT '入参 JSON（脱敏、截断）',
+  `response_body` MEDIUMTEXT COMMENT '响应 JSON（脱敏、截断）',
+  `status` TINYINT NOT NULL DEFAULT 1 COMMENT '1成功 0失败',
+  `error_msg` VARCHAR(1000) DEFAULT NULL,
+  `cost_ms` INT DEFAULT NULL,
+  `client_ip` VARCHAR(64) DEFAULT NULL,
+  `user_agent` VARCHAR(500) DEFAULT NULL,
+  `create_time` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_log_create_time` (`create_time`),
+  KEY `idx_log_operator` (`operator_id`),
+  KEY `idx_log_biz_no` (`biz_no`),
+  KEY `idx_log_module` (`module`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='操作日志';
+
 INSERT INTO `role` (`role_name`, `role_code`, `description`) VALUES
 ('交警', 'TRAFFIC_POLICE', '负责事故处理'),
 ('调度员', 'DISPATCHER', '负责派单管理、资源调度、任务分配'),
@@ -475,7 +504,9 @@ INSERT INTO `permission` (`id`, `permission_name`, `permission_code`, `permissio
 (74, '字典新增', 'dict:add', 'BUTTON', 72, 2),
 (75, '字典编辑', 'dict:edit', 'BUTTON', 72, 3),
 (76, '字典删除', 'dict:delete', 'BUTTON', 72, 4),
-(77, '事故车认领', 'rescuer:claim', 'BUTTON', 53, 10);
+(77, '事故车认领', 'rescuer:claim', 'BUTTON', 53, 10),
+(78, '操作日志', 'log:manage', 'MODULE', 0, 16),
+(79, '日志查询', 'log:query', 'BUTTON', 78, 1);
 
 INSERT INTO `accident_vehicle_type` (`name`, `sort_order`, `status`) VALUES
 ('轿车', 1, 'ENABLED'),
@@ -514,7 +545,7 @@ SELECT 5, id FROM `permission` WHERE id BETWEEN 1 AND 15
    OR id IN (16, 17, 19)
    OR id BETWEEN 20 AND 66
    OR id IN (68, 69, 70, 71)
-   OR id BETWEEN 72 AND 77;
+   OR id BETWEEN 72 AND 79;
 
 -- DISPATCHER: user:query（排班选人）+ 派单 + 车辆 + 片区 + 排班（无 user:manage 菜单）
 INSERT INTO `role_permission` (`role_id`, `permission_id`)
