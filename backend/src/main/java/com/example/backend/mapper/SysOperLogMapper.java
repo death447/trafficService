@@ -67,11 +67,11 @@ public interface SysOperLogMapper {
     @Select("SELECT * FROM sys_oper_log WHERE id = #{id}")
     SysOperLog findById(Long id);
 
-    @Select("SELECT DISTINCT module FROM sys_oper_log WHERE module IS NOT NULL AND module <> '' ORDER BY module")
+    @Select("SELECT DISTINCT module FROM sys_oper_log WHERE module IS NOT NULL AND module != '' ORDER BY module")
     List<String> distinctModules();
 
     @Select("<script>" +
-            "SELECT DISTINCT action FROM sys_oper_log WHERE action IS NOT NULL AND action <> ''" +
+            "SELECT DISTINCT action FROM sys_oper_log WHERE action IS NOT NULL AND action != ''" +
             "<if test='module != null and module != \"\"'> AND module = #{module}</if>" +
             " ORDER BY action" +
             "</script>")
