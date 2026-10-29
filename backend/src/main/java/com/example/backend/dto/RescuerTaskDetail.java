@@ -1,5 +1,6 @@
 package com.example.backend.dto;
 
+import com.example.backend.entity.DetainedVehicle;
 import com.example.backend.entity.DispatchFieldRecord;
 import com.example.backend.entity.DispatchOrder;
 import com.example.backend.entity.DispatchOrderEvaluation;
@@ -14,6 +15,8 @@ public class RescuerTaskDetail {
     private AssignedVehicleSnapshot assignedVehicle;
     private DispatchOrderEvaluation evaluation;
     private List<SceneVehicleVO> sceneVehicles;
+    /** 工单下的入库登记记录（含已出库/已清理），用于任务详情展示入库摘要。 */
+    private List<DetainedVehicle> detains;
     /** 当前施救员在该工单上的派车记录 id，用于识别「我认领的事故车」。 */
     private Long assignmentId;
 }

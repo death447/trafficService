@@ -123,6 +123,19 @@ public class DetainedVehicleService {
         return v;
     }
 
+    /** 工单下的全部入库登记记录（含已出库/已清理），按入库先后倒序。 */
+    public List<DetainedVehicle> listByOrderId(Long orderId) {
+        if (orderId == null) {
+            return List.of();
+        }
+        List<DetainedVehicle> rows = detainedVehicleMapper.findAllByDispatchOrderId(orderId);
+        if (rows == null || rows.isEmpty()) {
+            return List.of();
+        }
+        rows.forEach(this::enrich);
+        return rows;
+    }
+
     @Transactional
     public DetainedVehicle checkIn(DetainInRequest req, Long operatorUserId) {
         String plate = requireTrimmedPlate(req.getPlateNo());

@@ -95,7 +95,7 @@
         <view class="line">受损：{{ fieldRecord.damageDesc || '-' }}</view>
       </view>
 
-      <view class="line">停放：{{ fieldRecord.parkAddress || '-' }}</view>
+      <view class="line" v-if="!detains.length">停放：{{ fieldRecord.parkAddress || '-' }}</view>
 
       <view v-if="damageMedias.length || parkMedias.length" class="media-block">
         <view v-if="!sceneVehicles.length && damageMedias.length" class="media-section">
@@ -124,6 +124,27 @@
             />
           </view>
         </view>
+      </view>
+    </view>
+
+    <view class="card" v-if="detains.length">
+      <view class="section-title">入库登记</view>
+      <view
+        v-for="d in detains"
+        :key="'detain-' + d.id"
+        class="detain-item"
+      >
+        <view class="detain-head">
+          <text class="detain-no">{{ d.detainNo || '扣押编号未填' }}</text>
+          <text class="detain-status" :class="detainStatusClass(d.status)">
+            {{ detainStatusText(d.status) }}
+          </text>
+        </view>
+        <view class="line" v-if="d.entryNo">入场编号：{{ d.entryNo }}</view>
+        <view class="line">停放：{{ detainParkText(d) }}</view>
+        <view class="line" v-if="d.inTime">入库时间：{{ formatTime(d.inTime) }}</view>
+        <view class="line" v-if="d.outTime">出库时间：{{ formatTime(d.outTime) }}</view>
+        <view class="line" v-if="d.remark">备注：{{ d.remark }}</view>
       </view>
     </view>
 
@@ -236,6 +257,7 @@ const evaluation = ref(null)
 const sceneVehicles = ref([])
 const damageMedias = ref([])
 const parkMedias = ref([])
+const detains = ref([])
 const reasonPanel = ref(null)
 const reasonText = ref('')
 
@@ -305,6 +327,33 @@ function handleStatusText(status) {
     SELF_LEFT: '自行驶离'
   }
   return map[status] || '-'
+}
+
+function detainStatusText(status) {
+  const map = {
+    IN_YARD: '在库',
+    OUT: '已出库',
+    CLEARED: '已清理'
+  }
+  return map[status] || status || '-'
+}
+
+function detainStatusClass(status) {
+  return status === 'OUT' || status === 'CLEARED' ? 'detain-status-muted' : ''
+}
+
+/** 停放信息来自入库登记；车牌、车型、照片等在其他区块已展示，这里不重复。 */
+function detainParkText(d) {
+  const parts = []
+  if (d.parkingLotName) parts.push(d.parkingLotName)
+  if (d.parkingAreaName) parts.push(d.parkingAreaName)
+  if (d.stallNo) parts.push(`车位 ${d.stallNo}`)
+  return parts.length ? parts.join(' · ') : '-'
+}
+
+function formatTime(value) {
+  if (!value) return '-'
+  return String(value).replace('T', ' ').slice(0, 19)
 }
 
 async function onClaim(av) {
@@ -382,6 +431,7 @@ async function load({ silent = false } = {}) {
       order.value = res.data?.order || null
       fieldRecord.value = res.data?.fieldRecord || null
       sceneVehicles.value = res.data?.sceneVehicles || []
+      detains.value = res.data?.detains || []
       evaluation.value = res.data?.evaluation || null
       assignedVehicle.value = res.data?.assignedVehicle || null
       assignmentId.value = res.data?.assignmentId ?? null
@@ -402,6 +452,7 @@ async function load({ silent = false } = {}) {
     order.value = res.data?.order || null
     fieldRecord.value = res.data?.fieldRecord || null
     sceneVehicles.value = res.data?.sceneVehicles || []
+    detains.value = res.data?.detains || []
     evaluation.value = res.data?.evaluation || null
     assignedVehicle.value = res.data?.assignedVehicle || null
     assignmentId.value = res.data?.assignmentId ?? null
@@ -423,6 +474,7 @@ async function load({ silent = false } = {}) {
     order.value = null
     fieldRecord.value = null
     sceneVehicles.value = []
+    detains.value = []
     evaluation.value = null
     assignedVehicle.value = null
     damageMedias.value = []
@@ -854,6 +906,44 @@ async function onComplete() {
   margin-top: 8px;
   font-size: 12px;
   color: #8a93a5;
+}
+
+.detain-item {
+  margin-top: 8px;
+  padding: 16rpx 20rpx;
+  border-radius: 12rpx;
+  background: #f7f9fc;
+}
+
+.detain-item + .detain-item {
+  margin-top: 16rpx;
+}
+
+.detain-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+}
+
+.detain-no {
+  font-size: 28rpx;
+  font-weight: 600;
+  word-break: break-all;
+}
+
+.detain-status {
+  flex-shrink: 0;
+  padding: 2rpx 14rpx;
+  border-radius: 999rpx;
+  font-size: 22rpx;
+  color: #1b7f3b;
+  background: #e6f5ec;
+}
+
+.detain-status-muted {
+  color: #8a93a5;
+  background: #eef1f5;
 }
 
 .claim-row {

@@ -157,6 +157,7 @@ public class RescuerMobileService {
         detail.setEvaluation(evaluationMapper.findByOrderId(orderId));
         detail.setAssignmentId(assignment.getId());
         detail.setSceneVehicles(sceneVehicleAssembler.assemble(orderId));
+        detail.setDetains(detainedVehicleService.listByOrderId(orderId));
         RescueVehicle vehicle = rescueVehicleMapper.findById(assignment.getVehicleId());
         if (vehicle != null) {
             AssignedVehicleSnapshot snap = new AssignedVehicleSnapshot();

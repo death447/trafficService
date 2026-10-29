@@ -79,6 +79,9 @@ public interface DetainedVehicleMapper {
     @Select("SELECT * FROM detained_vehicle WHERE dispatch_order_id = #{orderId} AND status = 'IN_YARD'")
     List<DetainedVehicle> findAllInYardByDispatchOrderId(@Param("orderId") Long orderId);
 
+    @Select("SELECT * FROM detained_vehicle WHERE dispatch_order_id = #{orderId} ORDER BY id DESC")
+    List<DetainedVehicle> findAllByDispatchOrderId(@Param("orderId") Long orderId);
+
     @Update("UPDATE detained_vehicle SET plate_no=#{plateNo}, vehicle_type=#{vehicleType}, brand_model=#{brandModel}, " +
             "vehicle_color=#{vehicleColor}, mileage=#{mileage}, important_equipment=#{importantEquipment}, " +
             "has_key=#{hasKey}, parking_lot_id=#{parkingLotId}, parking_area_id=#{parkingAreaId}, stall_no=#{stallNo}, " +
