@@ -385,12 +385,20 @@ function applyVehicle(v) {
 function selectVehicle(v) {
   applyVehicle(v)
   vehiclePickerVisible.value = false
+  loadDamage()
 }
 
 async function loadDamage() {
   try {
     const res = await listMedia(id.value)
-    damagePhotos.value = (res.data || []).filter((m) => m.bizType === 'DAMAGE')
+    const all = (res.data || []).filter((m) => m.bizType === 'DAMAGE')
+    // 只展示本次入库这辆车的现场照片（含历史上未关联车辆的老照片），
+    // 避免多车工单把别人的照片显示成本车照片。
+    const avId = currentAccidentVehicleId()
+    damagePhotos.value =
+      avId != null
+        ? all.filter((m) => m.accidentVehicleId === avId || m.accidentVehicleId == null)
+        : all.filter((m) => m.accidentVehicleId == null)
   } catch (_) {
     damagePhotos.value = []
   }
@@ -495,12 +503,23 @@ function pickScenePhoto() {
       const path = res.tempFilePaths?.[0]
       if (!path) return
       try {
-        await uploadMedia(id.value, path, 'DAMAGE')
+        await uploadMedia(id.value, path, 'DAMAGE', currentAccidentVehicleId())
         uni.showToast({ title: '上传成功', icon: 'success' })
         await loadDamage()
-      } catch (_) {}
+      } catch (e) {
+        uni.showToast({ title: e?.message || '照片上传失败', icon: 'none', duration: 2500 })
+      }
     }
   })
+}
+
+/** 入库登记对应的事故车 id；多车工单按当前车牌匹配，匹配不到则不关联。 */
+function currentAccidentVehicleId() {
+  const plate = String(form.plateNo || '').trim()
+  if (!plate) return accidentVehicles.value.length === 1 ? accidentVehicles.value[0].id : null
+  const hit = accidentVehicles.value.find((v) => String(v.plateNo || '').trim() === plate)
+  if (hit) return hit.id
+  return accidentVehicles.value.length === 1 ? accidentVehicles.value[0].id : null
 }
 
 function pickParkPhoto() {

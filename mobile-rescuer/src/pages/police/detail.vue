@@ -79,6 +79,20 @@
             />
           </view>
         </view>
+        <view v-if="unlinkedDamageMedias.length" class="media-section">
+          <view class="section-title media-title">其他现场照片</view>
+          <view class="line muted">未关联到具体事故车</view>
+          <view class="media-grid">
+            <image
+              v-for="m in unlinkedDamageMedias"
+              :key="m.id"
+              class="thumb"
+              :src="mediaUrl(m.filePath)"
+              mode="aspectFill"
+              @click="previewMedias(unlinkedDamageMedias, m.filePath)"
+            />
+          </view>
+        </view>
         <view v-if="parkMedias.length" class="media-section">
           <view class="section-title media-title">停放照片</view>
           <view class="media-grid">
@@ -210,6 +224,16 @@ function formatTime(value) {
 function starOn(score, n) {
   return Number(score) >= n
 }
+
+/** 现场摘要里没展示出来的受损照片，兜底展示。 */
+const unlinkedDamageMedias = computed(() => {
+  if (!sceneVehicles.value.length) return []
+  const shown = new Set()
+  sceneVehicles.value.forEach((v) => {
+    (v.medias || []).forEach((m) => shown.add(m.id))
+  })
+  return damageMedias.value.filter((m) => !shown.has(m.id))
+})
 
 function previewMedias(list, filePath) {
   const urls = list.map((m) => mediaUrl(m.filePath))

@@ -410,6 +410,10 @@ public class RescuerMobileService {
                 throw new RuntimeException("仅受损照片可关联事故车辆");
             }
             claimService.requireClaimedBy(orderId, accidentVehicleId, assignment.getId());
+        } else if ("DAMAGE".equals(bizType)) {
+            // 老客户端（入库登记页等）不传事故车 id：单事故车工单自动挂到该车，
+            // 否则照片不会出现在「任务详情 → 现场摘要」的对应车辆下，看起来像丢图。
+            accidentVehicleId = autoLinkSingleAccidentVehicle(orderId, assignment);
         }
         if (file == null || file.isEmpty()) {
             throw new RuntimeException("请上传文件");
@@ -430,6 +434,25 @@ public class RescuerMobileService {
         media.setUploadedBy(userId);
         mediaMapper.insert(media);
         return media;
+    }
+
+    /**
+     * 未显式指定事故车时，若该工单只有一辆事故车且由当前派车认领，就把照片挂到这辆车上。
+     * 多事故车工单无法推断归属，保持不关联，由前端在「其他现场照片」里兜底展示。
+     */
+    private Long autoLinkSingleAccidentVehicle(Long orderId, DispatchVehicleAssignment assignment) {
+        List<DispatchAccidentVehicle> vehicles = accidentVehicleMapper.findByOrderId(orderId);
+        if (vehicles == null || vehicles.size() != 1) {
+            return null;
+        }
+        DispatchAccidentVehicle only = vehicles.get(0);
+        if (only == null || only.getId() == null) {
+            return null;
+        }
+        if (assignment.getId() == null || !assignment.getId().equals(only.getHandleAssignmentId())) {
+            return null;
+        }
+        return only.getId();
     }
 
     @Transactional

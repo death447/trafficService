@@ -40,7 +40,7 @@
             <view class="thumb-del" @click.stop="onDelete(vehicle, m)">×</view>
           </view>
         </view>
-        <view class="thumb add" @click="onPick(vehicle)">拍照/选图</view>
+        <view class="thumb add" @click="onPick(vehicle)">{{ vehicle.uploading ? '上传中…' : '拍照/选图' }}</view>
       </view>
     </view>
 
@@ -108,6 +108,7 @@ async function load() {
         return {
           key: `av-${av.id}`,
           accidentVehicleId: av.id,
+          uploading: false,
           plateNo: row?.plateNo || av.plateNo || '',
           vehicleType: row?.vehicleType || av.vehicleTypeName || (i === 0 ? fr?.vehicleType || '' : ''),
           damageDesc: row?.damageDesc || (i === 0 ? fr?.damageDesc || '' : ''),
@@ -125,6 +126,7 @@ async function load() {
         {
           key: 'single',
           accidentVehicleId: null,
+          uploading: false,
           plateNo: fr?.plateNo || '',
           vehicleType: fr?.vehicleType || '',
           damageDesc: fr?.damageDesc || '',
@@ -149,6 +151,7 @@ async function onSave() {
 }
 
 function onPick(vehicle) {
+  if (vehicle.uploading) return
   uni.chooseImage({
     count: 1,
     sizeType: ['compressed'],
@@ -156,11 +159,17 @@ function onPick(vehicle) {
     success: async (res) => {
       const path = res.tempFilePaths?.[0]
       if (!path) return
+      vehicle.uploading = true
       try {
         await uploadMedia(id.value, path, 'DAMAGE', vehicle.accidentVehicleId)
         uni.showToast({ title: '上传成功', icon: 'success' })
         await reloadMedias()
-      } catch (_) {}
+      } catch (e) {
+        // 上传失败必须提示：静默失败会让这张照片永远不出现，看起来像丢图
+        uni.showToast({ title: e?.message || '照片上传失败', icon: 'none', duration: 2500 })
+      } finally {
+        vehicle.uploading = false
+      }
     }
   })
 }

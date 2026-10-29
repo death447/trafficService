@@ -87,6 +87,7 @@
               @click="previewMedias(v.medias, m.filePath)"
             />
           </view>
+          <view v-else class="line muted">暂无受损照片</view>
         </view>
       </view>
       <view v-else>
@@ -108,6 +109,20 @@
               :src="mediaUrl(m.filePath)"
               mode="aspectFill"
               @click="previewMedias(damageMedias, m.filePath)"
+            />
+          </view>
+        </view>
+        <view v-if="unlinkedDamageMedias.length" class="media-section">
+          <view class="section-title media-title">其他现场照片</view>
+          <view class="line muted">未关联到具体事故车（可能是在入库登记页上传的）</view>
+          <view class="media-grid">
+            <image
+              v-for="m in unlinkedDamageMedias"
+              :key="m.id"
+              class="thumb"
+              :src="mediaUrl(m.filePath)"
+              mode="aspectFill"
+              @click="previewMedias(unlinkedDamageMedias, m.filePath)"
             />
           </view>
         </view>
@@ -317,6 +332,16 @@ const othersAccidentVehicles = computed(() => {
   return (order.value?.accidentVehicles || []).filter(
     (av) => !mine.includes(av) && !free.includes(av)
   )
+})
+
+/** 现场摘要里没有展示出来的受损照片，兜底展示，避免照片「消失」。 */
+const unlinkedDamageMedias = computed(() => {
+  if (!sceneVehicles.value.length) return []
+  const shown = new Set()
+  sceneVehicles.value.forEach((v) => {
+    (v.medias || []).forEach((m) => shown.add(m.id))
+  })
+  return damageMedias.value.filter((m) => !shown.has(m.id))
 })
 
 function handleStatusText(status) {

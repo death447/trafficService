@@ -226,6 +226,21 @@
                 </div>
               </div>
             </div>
+
+            <div v-if="unlinkedDamageMedias.length" class="scene-orphan">
+              <span class="label">其他现场照片</span>
+              <div class="photo-grid">
+                <button
+                  v-for="m in unlinkedDamageMedias"
+                  :key="'orphan-' + m.id"
+                  type="button"
+                  class="photo-thumb"
+                  @click="previewSrc = mediaUrl(m.filePath)"
+                >
+                  <img :src="mediaUrl(m.filePath)" :alt="m.filePath || '现场照片'" />
+                </button>
+              </div>
+            </div>
           </div>
 
           <!-- PENDING edit; PENDING/DISPATCHED/ACCEPTED: nearby + assign/add -->
@@ -627,6 +642,15 @@ const hasSceneCollection = computed(() => {
     fr && (fr.plateNo || fr.vehicleType || fr.damageDesc || fr.sceneRemark || fr.sceneSubmittedAt)
   )
   return hasText || damageMedias.value.length > 0 || sceneVehicles.value.length > 0
+})
+/** 逐车区块没展示出来的受损照片（未关联事故车或关联的车不在列表里），兜底展示。 */
+const unlinkedDamageMedias = computed(() => {
+  if (!sceneVehicles.value.length) return []
+  const shown = new Set()
+  sceneVehicles.value.forEach((v) => {
+    (v.medias || []).forEach((m) => shown.add(m.id))
+  })
+  return damageMedias.value.filter((m) => !shown.has(m.id))
 })
 
 function mediaUrl(filePath) {
@@ -1445,6 +1469,11 @@ onBeforeUnmount(() => {
 
 .scene-vehicle-list {
   margin-top: 0.85rem;
+}
+.scene-orphan {
+  margin-top: 0.85rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid #e6ebf2;
 }
 .scene-vehicle + .scene-vehicle {
   margin-top: 0.85rem;

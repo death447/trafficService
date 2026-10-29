@@ -939,6 +939,65 @@ class RescuerMobileServiceTest {
         verify(mediaMapper, never()).insert(any());
     }
 
+    @Test
+    void addMediaAutoLinksSingleAccidentVehicleForDamage() throws Exception {
+        DispatchOrder order = new DispatchOrder();
+        order.setId(1L);
+        when(dispatchOrderMapper.findById(1L)).thenReturn(order);
+        when(assignmentMapper.findByOrderIdAndRescuerId(1L, 9L)).thenReturn(assignment("ACCEPTED"));
+        DispatchAccidentVehicle only = accidentVehicle(91L, "浙F00091");
+        only.setHandleAssignmentId(50L);
+        when(accidentVehicleMapper.findByOrderId(1L)).thenReturn(List.of(only));
+        when(fileStorageService.storeDispatchMedia(eq(1L), any())).thenReturn("dispatch/1/a.jpg");
+        when(mediaMapper.insert(any(DispatchMedia.class))).thenReturn(1);
+
+        MockMultipartFile file = new MockMultipartFile("file", "a.jpg", "image/jpeg", new byte[]{1, 2, 3});
+
+        DispatchMedia media = service.addMedia(9L, 1L, "DAMAGE", null, file);
+
+        assertEquals(91L, media.getAccidentVehicleId());
+    }
+
+    @Test
+    void addMediaKeepsUnlinkedWhenOrderHasMultipleAccidentVehicles() throws Exception {
+        DispatchOrder order = new DispatchOrder();
+        order.setId(1L);
+        when(dispatchOrderMapper.findById(1L)).thenReturn(order);
+        when(assignmentMapper.findByOrderIdAndRescuerId(1L, 9L)).thenReturn(assignment("ACCEPTED"));
+        DispatchAccidentVehicle first = accidentVehicle(91L, "浙F00091");
+        first.setHandleAssignmentId(50L);
+        DispatchAccidentVehicle second = accidentVehicle(92L, "浙F00092");
+        second.setHandleAssignmentId(50L);
+        when(accidentVehicleMapper.findByOrderId(1L)).thenReturn(List.of(first, second));
+        when(fileStorageService.storeDispatchMedia(eq(1L), any())).thenReturn("dispatch/1/a.jpg");
+        when(mediaMapper.insert(any(DispatchMedia.class))).thenReturn(1);
+
+        MockMultipartFile file = new MockMultipartFile("file", "a.jpg", "image/jpeg", new byte[]{1, 2, 3});
+
+        DispatchMedia media = service.addMedia(9L, 1L, "DAMAGE", null, file);
+
+        assertNull(media.getAccidentVehicleId());
+    }
+
+    @Test
+    void addMediaKeepsUnlinkedWhenSingleVehicleBelongsToOtherAssignment() throws Exception {
+        DispatchOrder order = new DispatchOrder();
+        order.setId(1L);
+        when(dispatchOrderMapper.findById(1L)).thenReturn(order);
+        when(assignmentMapper.findByOrderIdAndRescuerId(1L, 9L)).thenReturn(assignment("ACCEPTED"));
+        DispatchAccidentVehicle only = accidentVehicle(91L, "浙F00091");
+        only.setHandleAssignmentId(99L);
+        when(accidentVehicleMapper.findByOrderId(1L)).thenReturn(List.of(only));
+        when(fileStorageService.storeDispatchMedia(eq(1L), any())).thenReturn("dispatch/1/a.jpg");
+        when(mediaMapper.insert(any(DispatchMedia.class))).thenReturn(1);
+
+        MockMultipartFile file = new MockMultipartFile("file", "a.jpg", "image/jpeg", new byte[]{1, 2, 3});
+
+        DispatchMedia media = service.addMedia(9L, 1L, "DAMAGE", null, file);
+
+        assertNull(media.getAccidentVehicleId());
+    }
+
     private static DispatchAccidentVehicle accidentVehicle(Long accidentVehicleId, String plate) {
         DispatchAccidentVehicle v = new DispatchAccidentVehicle();
         v.setId(accidentVehicleId);
