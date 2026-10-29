@@ -2,11 +2,32 @@
   <view class="page">
     <view v-if="existing" class="card">
       <view class="section-title">该车辆已入库</view>
+      <view class="line">车牌：{{ existing.plateNo || '-' }}</view>
       <view class="line">扣押编号：{{ existing.detainNo || '-' }}</view>
       <view class="line">入场编号：{{ existing.entryNo || '-' }}</view>
-      <view class="line">车牌：{{ existing.plateNo || '-' }}</view>
-      <view class="line">停放场地：{{ existingLotName || '-' }}</view>
+      <view class="line">停放场地：{{ existing.parkingLotName || existingLotName || '-' }}</view>
       <view class="line">入库时间：{{ formatTime(existing.inTime) }}</view>
+      <view class="hint">同一辆车不能重复入库；要登记本工单的其他事故车，请在下方切换。</view>
+    </view>
+
+    <view v-if="existing && switchableVehicles.length" class="card">
+      <view class="section-title">继续登记其他事故车</view>
+      <view
+        v-for="v in switchableVehicles"
+        :key="'switch-' + v.id"
+        class="switch-row"
+        @click="selectVehicle(v)"
+      >
+        <text class="switch-plate">{{ v.plateNo || '未填写车牌' }}</text>
+        <text class="switch-sub">{{ v.vehicleTypeName || '未选车型' }} · 去登记 ›</text>
+      </view>
+    </view>
+
+    <view v-if="existing" class="btn-ghost" style="margin-top: 24rpx" @click="goBack">返回</view>
+
+    <view v-else-if="!accidentVehicles.length && hasAccidentVehicles" class="card">
+      <view class="section-title">暂无可入库的事故车</view>
+      <view class="line muted">本工单你负责的事故车都已入库或已拖离；如需继续登记，请先在任务详情认领事故车。</view>
       <view class="btn-ghost" style="margin-top: 24rpx" @click="goBack">返回</view>
     </view>
 
@@ -246,7 +267,6 @@ import {
   listRescuerParkingLots,
   listRescuerParkingAreas,
   detainInTask,
-  getTaskDetain,
   getTaskEntryNo,
   uploadDetainPhoto,
   listDictOptions
@@ -264,8 +284,10 @@ const colorNames = ['黑', '白', '银', '灰', '红', '蓝', '绿', '黄', '其
 
 const id = ref(null)
 const accidentVehicles = ref([])
+const detains = ref([])
+const hasAccidentVehicles = ref(false)
+const selectedVehicle = ref(null)
 const step = ref(1)
-const existing = ref(null)
 const entryNo = ref('')
 const lots = ref([])
 const areas = ref([])
@@ -300,6 +322,34 @@ const form = reactive({
 const accidentPlates = computed(() =>
   accidentVehicles.value.map((v) => v.plateNo).filter(Boolean).join('、')
 )
+
+function normPlate(value) {
+  return String(value || '').replace(/\s/g, '').toUpperCase()
+}
+
+/**
+ * 本页要登记的那辆车是否已经在库。
+ * 必须按「当前车辆」判断：整单只要有在库记录就锁页，会让第二辆事故车无法登记。
+ */
+const existing = computed(() => {
+  const inYard = (detains.value || []).filter((d) => d && d.status === 'IN_YARD')
+  if (!inYard.length) return null
+  const plate = currentVehiclePlate()
+  return plate ? inYard.find((d) => normPlate(d.plateNo) === plate) || null : null
+})
+
+/** 当前正在登记的车辆车牌：优先取已选车辆，避免手输车牌时页面突然切成「已入库」。 */
+function currentVehiclePlate() {
+  if (selectedVehicle.value) return normPlate(selectedVehicle.value.plateNo)
+  if (accidentVehicles.value.length === 1) return normPlate(accidentVehicles.value[0].plateNo)
+  return normPlate(form.plateNo)
+}
+
+/** 已入库卡片里还能继续登记的其它事故车。 */
+const switchableVehicles = computed(() => {
+  const plate = currentVehiclePlate()
+  return accidentVehicles.value.filter((v) => normPlate(v.plateNo) !== plate)
+})
 const lotNames = computed(() => lots.value.map((lot) => lot.name || `停车场#${lot.id}`))
 const lotIndex = computed(() => {
   const idx = lots.value.findIndex((lot) => String(lot.id) === String(form.parkingLotId))
@@ -311,6 +361,7 @@ const selectedLotName = computed(() => {
 })
 const existingLotName = computed(() => {
   if (!existing.value) return ''
+  if (existing.value.parkingLotName) return existing.value.parkingLotName
   const lot = lots.value.find((row) => String(row.id) === String(existing.value.parkingLotId))
   return lot ? (lot.name || `停车场#${lot.id}`) : ''
 })
@@ -353,16 +404,19 @@ function formatTime(value) {
 onLoad(async (q) => {
   if (!requirePageAccess('rescuer')) return
   id.value = q.id
-  await Promise.all([loadTask(), loadLots(), loadMe(), loadExisting(), loadDicts()])
+  await Promise.all([loadTask(), loadLots(), loadMe(), loadDicts()])
   loadEntryNo()
 })
 
 async function loadTask() {
   try {
     const res = await getTask(id.value)
-    const o = res.data?.order || null
+    const data = res.data || {}
+    const o = data.order || null
     const allAccidentVehicles = o?.accidentVehicles || []
-    const aid = res.data?.assignmentId ?? null
+    const aid = data.assignmentId ?? null
+    detains.value = data.detains || []
+    hasAccidentVehicles.value = allAccidentVehicles.length > 0
     // 只提供「我认领且未终态」的事故车入库：DONE/SELF_LEFT 的车辆不能再产生第二条在库记录
     accidentVehicles.value = allAccidentVehicles.filter(
       (v) =>
@@ -370,7 +424,17 @@ async function loadTask() {
         v.handleAssignmentId === aid &&
         (v.handleStatus === 'PENDING' || v.handleStatus === 'HANDLING')
     )
-    if (accidentVehicles.value.length) applyVehicle(accidentVehicles.value[0])
+    if (accidentVehicles.value.length) {
+      applyVehicle(accidentVehicles.value[0])
+    } else if (!hasAccidentVehicles.value) {
+      // 历史工单没有事故车明细：沿用单车主流程，用工单上的车牌/车型预填
+      form.plateNo = o?.plateNo || ''
+      form.vehicleType = o?.vehicleTypeName || form.vehicleType
+    } else {
+      // 已无可登记车辆时，用已在库记录回填车牌，才能显示「该车辆已入库」而不是空白表单
+      const inYard = detains.value.find((d) => d && d.status === 'IN_YARD')
+      if (inYard) form.plateNo = inYard.plateNo || ''
+    }
     if (o?.accidentAddress && !form.rescueAddress) form.rescueAddress = o.accidentAddress
     await loadDamage()
   } catch (_) {}
@@ -378,6 +442,7 @@ async function loadTask() {
 
 function applyVehicle(v) {
   if (!v) return
+  selectedVehicle.value = v
   form.plateNo = v.plateNo || ''
   if (v.vehicleTypeName) form.vehicleType = v.vehicleTypeName
 }
@@ -410,15 +475,6 @@ async function loadMe() {
     const data = res.data || {}
     form.rescuerName = data.realName || data.username || ''
   } catch (_) {}
-}
-
-async function loadExisting() {
-  try {
-    const res = await getTaskDetain(id.value)
-    existing.value = res.data || null
-  } catch (_) {
-    existing.value = null
-  }
 }
 
 async function loadEntryNo() {
@@ -730,6 +786,25 @@ async function onSubmit() {
   font-size: 22rpx;
   color: #999;
   line-height: 1.5;
+}
+.switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+  padding: 24rpx 0;
+  border-bottom: 1px solid #eee;
+}
+.switch-row:last-child {
+  border-bottom: none;
+}
+.switch-plate {
+  font-size: 30rpx;
+  font-weight: 600;
+}
+.switch-sub {
+  font-size: 24rpx;
+  color: #2979ff;
 }
 .area {
   min-height: 140rpx;

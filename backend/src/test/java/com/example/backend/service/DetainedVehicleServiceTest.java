@@ -459,6 +459,48 @@ class DetainedVehicleServiceTest {
     }
 
     @Test
+    void checkInCopiesOnlyOwnVehiclePhotosOnMultiVehicleOrder() {
+        DetainInRequest req = new DetainInRequest();
+        req.setDetainNo("DV-MULTI-CP");
+        req.setPlateNo("粤B22222");
+        req.setParkingLotId(1L);
+        req.setDispatchOrderId(11L);
+        ParkingLot lot = new ParkingLot();
+        lot.setId(1L);
+        lot.setStatus("ENABLED");
+        when(parkingLotService.requireEnabled(1L)).thenReturn(lot);
+        when(detainedVehicleMapper.findByDetainNo("DV-MULTI-CP")).thenReturn(null);
+        when(detainedVehicleMapper.countInYardByPlateNo("粤B22222")).thenReturn(0);
+        when(dispatchOrderMapper.findById(11L)).thenReturn(order(11L, "ACCEPTED", "粤B11111"));
+        DispatchAccidentVehicle first = accidentVehicle(11L, "粤B11111", "小型汽车");
+        first.setId(901L);
+        DispatchAccidentVehicle second = accidentVehicle(11L, "粤B22222", "小型汽车");
+        second.setId(902L);
+        when(accidentVehicleMapper.findByOrderId(11L)).thenReturn(List.of(first, second));
+        when(detainedVehicleMapper.insert(any(DetainedVehicle.class))).thenAnswer(inv -> {
+            DetainedVehicle v = inv.getArgument(0);
+            v.setId(103L);
+            return 1;
+        });
+        DispatchMedia firstCarPhoto = new DispatchMedia();
+        firstCarPhoto.setAccidentVehicleId(901L);
+        firstCarPhoto.setFilePath("dispatch/11/first.jpg");
+        DispatchMedia secondCarPhoto = new DispatchMedia();
+        secondCarPhoto.setAccidentVehicleId(902L);
+        secondCarPhoto.setFilePath("dispatch/11/second.jpg");
+        when(dispatchMediaMapper.findByOrderIdAndBizType(11L, "DAMAGE"))
+                .thenReturn(List.of(firstCarPhoto, secondCarPhoto));
+        when(fileStorageService.copyToDetainMedia(103L, "dispatch/11/second.jpg"))
+                .thenReturn("detain/103/second.jpg");
+        when(detainMediaMapper.insert(any())).thenReturn(1);
+
+        service.checkIn(req, 4L);
+
+        verify(fileStorageService, never()).copyToDetainMedia(103L, "dispatch/11/first.jpg");
+        verify(fileStorageService, times(1)).copyToDetainMedia(103L, "dispatch/11/second.jpg");
+    }
+
+    @Test
     void updateKeepsSameDisabledLotWithoutRequireEnabled() {
         DetainedVehicle v = inYard(7L, "粤B停用场");
         v.setParkingLotId(99L);

@@ -150,8 +150,9 @@ public class DetainedVehicleService {
         if (detainedVehicleMapper.countInYardByPlateNo(plate) > 0) {
             throw new RuntimeException("该车牌已有在库扣留车辆");
         }
+        Long linkedAccidentVehicleId = null;
         if (req.getDispatchOrderId() != null) {
-            validateOrderLink(req.getDispatchOrderId(), plate);
+            linkedAccidentVehicleId = validateOrderLink(req.getDispatchOrderId(), plate);
         }
         validateArea(req.getParkingAreaId(), req.getParkingLotId());
         validateEnums(req.getHasKey(), req.getRescueReason());
@@ -173,7 +174,7 @@ public class DetainedVehicleService {
             throw new RuntimeException("入库失败");
         }
         if (req.getDispatchOrderId() != null) {
-            copyDamageToScene(req.getDispatchOrderId(), v.getId(), operatorUserId);
+            copyDamageToScene(req.getDispatchOrderId(), v.getId(), operatorUserId, linkedAccidentVehicleId);
         }
         return v;
     }
@@ -288,13 +289,20 @@ public class DetainedVehicleService {
         detainMediaMapper.deleteById(mediaId);
     }
 
-    private void copyDamageToScene(Long orderId, Long detainId, Long operatorUserId) {
+    /**
+     * 把工单现场照片复制成扣车现场照片。
+     * 多事故车工单只复制本车的照片，避免第二辆车入库时把第一辆车的照片当成自己的。
+     */
+    private void copyDamageToScene(Long orderId, Long detainId, Long operatorUserId, Long accidentVehicleId) {
         List<DispatchMedia> medias = dispatchMediaMapper.findByOrderIdAndBizType(orderId, "DAMAGE");
         if (medias == null) {
             return;
         }
         for (DispatchMedia m : medias) {
             if (m == null) {
+                continue;
+            }
+            if (accidentVehicleId != null && !accidentVehicleId.equals(m.getAccidentVehicleId())) {
                 continue;
             }
             String dest = fileStorageService.copyToDetainMedia(detainId, m.getFilePath());
@@ -356,7 +364,8 @@ public class DetainedVehicleService {
         parkingAreaService.requireEnabledForLot(parkingAreaId, parkingLotId);
     }
 
-    private void validateOrderLink(Long dispatchOrderId, String plate) {
+    /** 校验工单车牌关联；返回匹配到的事故车 id（无事故车记录的历史工单返回 null）。 */
+    private Long validateOrderLink(Long dispatchOrderId, String plate) {
         DispatchOrder order = dispatchOrderMapper.findById(dispatchOrderId);
         if (order == null) {
             throw new RuntimeException("关联救援工单不存在");
@@ -370,7 +379,7 @@ public class DetainedVehicleService {
         if (vehicles != null && !vehicles.isEmpty()) {
             for (DispatchAccidentVehicle av : vehicles) {
                 if (av != null && needle.equals(PlateNos.normalize(av.getPlateNo()))) {
-                    return;
+                    return av.getId();
                 }
             }
             throw new RuntimeException("工单车牌与入库车牌不一致");
@@ -378,6 +387,7 @@ public class DetainedVehicleService {
         if (!needle.equals(PlateNos.normalize(order.getPlateNo()))) {
             throw new RuntimeException("工单车牌与入库车牌不一致");
         }
+        return null;
     }
 
     private void validateEnums(String hasKey, String rescueReason) {
