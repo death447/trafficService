@@ -1,5 +1,6 @@
 package com.example.backend.controller;
 
+import com.example.backend.annotation.OperationLog;
 import com.example.backend.common.PageParams;
 import com.example.backend.common.Result;
 import com.example.backend.dto.DistrictRequest;
@@ -54,6 +55,7 @@ public class DistrictController {
     }
 
     @PostMapping
+    @OperationLog(module = "片区管理", action = "新增片区", bizType = "district")
     @PreAuthorize("hasAuthority('district:add')")
     public Result<Void> create(@RequestBody DistrictRequest request) {
         try {
@@ -68,6 +70,7 @@ public class DistrictController {
     }
 
     @PutMapping("/{id}")
+    @OperationLog(module = "片区管理", action = "编辑片区", bizType = "district", bizNo = "#id")
     @PreAuthorize("hasAuthority('district:edit')")
     public Result<Void> update(@PathVariable Long id, @RequestBody DistrictRequest request) {
         try {
@@ -82,6 +85,7 @@ public class DistrictController {
     }
 
     @DeleteMapping("/{id}")
+    @OperationLog(module = "片区管理", action = "删除片区", bizType = "district", bizNo = "#id")
     @PreAuthorize("hasAuthority('district:delete')")
     public Result<Void> delete(@PathVariable Long id) {
         try {

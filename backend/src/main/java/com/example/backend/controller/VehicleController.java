@@ -1,5 +1,6 @@
 package com.example.backend.controller;
 
+import com.example.backend.annotation.OperationLog;
 import com.example.backend.common.PageParams;
 import com.example.backend.common.Result;
 import com.example.backend.dto.NearbyVehiclesResponse;
@@ -57,6 +58,7 @@ public class VehicleController {
     }
 
     @PostMapping
+    @OperationLog(module = "施救车辆", action = "新增车辆", bizType = "rescue_vehicle")
     @PreAuthorize("hasAuthority('vehicle:add')")
     public Result<RescueVehicle> createVehicle(@RequestBody RescueVehicle vehicle) {
         try {
@@ -71,6 +73,7 @@ public class VehicleController {
     }
 
     @PutMapping("/{id}")
+    @OperationLog(module = "施救车辆", action = "编辑车辆", bizType = "rescue_vehicle", bizNo = "#id")
     @PreAuthorize("hasAuthority('vehicle:edit')")
     public Result<RescueVehicle> updateVehicle(@PathVariable Long id, @RequestBody RescueVehicle vehicle) {
         RescueVehicle existing = rescueVehicleService.findById(id);
@@ -90,6 +93,7 @@ public class VehicleController {
     }
 
     @DeleteMapping("/{id}")
+    @OperationLog(module = "施救车辆", action = "删除车辆", bizType = "rescue_vehicle", bizNo = "#id")
     @PreAuthorize("hasAuthority('vehicle:delete')")
     public Result<Void> deleteVehicle(@PathVariable Long id) {
         try {

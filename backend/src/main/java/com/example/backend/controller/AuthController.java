@@ -1,5 +1,6 @@
 package com.example.backend.controller;
 
+import com.example.backend.annotation.OperationLog;
 import com.example.backend.common.Result;
 import com.example.backend.dto.LoginRequest;
 import com.example.backend.dto.LoginResponse;
@@ -20,11 +21,13 @@ public class AuthController {
     private AuthService authService;
 
     @PostMapping("/login")
+    @OperationLog(module = "认证", action = "登录", operatorName = "#request.username")
     public Result<LoginResponse> login(@Valid @RequestBody LoginRequest request) {
         return Result.success(authService.login(request));
     }
 
     @PostMapping("/logout")
+    @OperationLog(module = "认证", action = "退出登录")
     public Result<Void> logout() {
         return Result.success(null);
     }
@@ -39,6 +42,7 @@ public class AuthController {
     }
 
     @PutMapping("/me")
+    @OperationLog(module = "认证", action = "修改个人资料")
     public Result<MeResponse> updateMe(@RequestBody RescuerProfileUpdateRequest request) {
         try {
             return Result.success(authService.updateMe(currentUserId(), request));

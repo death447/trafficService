@@ -1,5 +1,6 @@
 package com.example.backend.controller;
 
+import com.example.backend.annotation.OperationLog;
 import com.example.backend.common.PageParams;
 import com.example.backend.common.Result;
 import com.example.backend.entity.Permission;
@@ -73,6 +74,7 @@ public class PermissionController {
     }
 
     @PostMapping
+    @OperationLog(module = "权限管理", action = "新增权限", bizType = "permission")
     @PreAuthorize("hasAuthority('permission:add')")
     public Result<Permission> createPermission(@RequestBody Permission permission) {
         if (permissionService.findByPermissionCode(permission.getPermissionCode()) != null) {
@@ -88,6 +90,7 @@ public class PermissionController {
     }
 
     @PutMapping("/{id}")
+    @OperationLog(module = "权限管理", action = "编辑权限", bizType = "permission", bizNo = "#id")
     @PreAuthorize("hasAuthority('permission:edit')")
     public Result<Permission> updatePermission(@PathVariable Long id, @RequestBody Permission permission) {
         Permission existingPermission = permissionService.findById(id);
@@ -110,6 +113,7 @@ public class PermissionController {
     }
 
     @DeleteMapping("/{id}")
+    @OperationLog(module = "权限管理", action = "删除权限", bizType = "permission", bizNo = "#id")
     @PreAuthorize("hasAuthority('permission:delete')")
     public Result<Void> deletePermission(@PathVariable Long id) {
         try {
@@ -125,6 +129,7 @@ public class PermissionController {
     }
 
     @DeleteMapping("/{id}/recursive")
+    @OperationLog(module = "权限管理", action = "递归删除权限", bizType = "permission", bizNo = "#id")
     @PreAuthorize("hasAuthority('permission:delete')")
     public Result<Void> deletePermissionRecursive(@PathVariable Long id) {
         try {

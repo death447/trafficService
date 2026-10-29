@@ -1,5 +1,6 @@
 package com.example.backend.controller;
 
+import com.example.backend.annotation.OperationLog;
 import com.example.backend.common.PageParams;
 import com.example.backend.common.Result;
 import com.example.backend.dto.ParkingAreaRequest;
@@ -48,6 +49,7 @@ public class ParkingLotController {
     }
 
     @PostMapping
+    @OperationLog(module = "停车场管理", action = "新增停车场", bizType = "parking_lot")
     @PreAuthorize("hasAuthority('parking:add')")
     public Result<Void> create(@RequestBody ParkingLotRequest request) {
         try {
@@ -62,6 +64,7 @@ public class ParkingLotController {
     }
 
     @PutMapping("/{id}")
+    @OperationLog(module = "停车场管理", action = "编辑停车场", bizType = "parking_lot", bizNo = "#id")
     @PreAuthorize("hasAuthority('parking:edit')")
     public Result<Void> update(@PathVariable Long id, @RequestBody ParkingLotRequest request) {
         try {
@@ -76,6 +79,7 @@ public class ParkingLotController {
     }
 
     @DeleteMapping("/{id}")
+    @OperationLog(module = "停车场管理", action = "删除停车场", bizType = "parking_lot", bizNo = "#id")
     @PreAuthorize("hasAuthority('parking:delete')")
     public Result<Void> delete(@PathVariable Long id) {
         try {
@@ -102,6 +106,7 @@ public class ParkingLotController {
     }
 
     @PostMapping("/{lotId}/areas")
+    @OperationLog(module = "停车场管理", action = "新增车位", bizType = "parking_area", bizNo = "#lotId")
     @PreAuthorize("hasAuthority('parking:add')")
     public Result<ParkingArea> createArea(@PathVariable Long lotId, @RequestBody ParkingAreaRequest request) {
         try {
@@ -112,6 +117,7 @@ public class ParkingLotController {
     }
 
     @PutMapping("/areas/{id}")
+    @OperationLog(module = "停车场管理", action = "编辑车位", bizType = "parking_area", bizNo = "#id")
     @PreAuthorize("hasAuthority('parking:edit')")
     public Result<Void> updateArea(@PathVariable Long id, @RequestBody ParkingAreaRequest request) {
         try {
@@ -126,6 +132,7 @@ public class ParkingLotController {
     }
 
     @DeleteMapping("/areas/{id}")
+    @OperationLog(module = "停车场管理", action = "删除车位", bizType = "parking_area", bizNo = "#id")
     @PreAuthorize("hasAuthority('parking:delete')")
     public Result<Void> deleteArea(@PathVariable Long id) {
         try {

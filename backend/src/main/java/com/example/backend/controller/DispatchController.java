@@ -1,5 +1,6 @@
 package com.example.backend.controller;
 
+import com.example.backend.annotation.OperationLog;
 import com.example.backend.common.PageParams;
 import com.example.backend.common.Result;
 import com.example.backend.dto.AbortDispatchRequest;
@@ -61,6 +62,7 @@ public class DispatchController {
     }
 
     @PostMapping
+    @OperationLog(module = "派单管理", action = "创建工单", bizType = "dispatch_order")
     @PreAuthorize("hasAuthority('dispatch:add')")
     public Result<DispatchOrder> create(@RequestBody DispatchOrder order) {
         try {
@@ -77,6 +79,7 @@ public class DispatchController {
     }
 
     @PutMapping("/{id}")
+    @OperationLog(module = "派单管理", action = "编辑工单", bizType = "dispatch_order", bizNo = "#id")
     @PreAuthorize("hasAuthority('dispatch:edit')")
     public Result<DispatchOrder> update(@PathVariable Long id, @RequestBody DispatchOrder order) {
         order.setId(id);
@@ -92,6 +95,7 @@ public class DispatchController {
     }
 
     @PostMapping("/{id}/assign")
+    @OperationLog(module = "派单管理", action = "派单", bizType = "dispatch_order", bizNo = "#id")
     @PreAuthorize("hasAuthority('dispatch:dispatch')")
     public Result<DispatchOrder> assign(@PathVariable Long id, @Valid @RequestBody AssignDispatchRequest request) {
         try {
@@ -110,6 +114,7 @@ public class DispatchController {
     }
 
     @PostMapping("/{id}/complete")
+    @OperationLog(module = "派单管理", action = "完成工单", bizType = "dispatch_order", bizNo = "#id")
     @PreAuthorize("hasAuthority('dispatch:complete')")
     public Result<DispatchOrder> complete(@PathVariable Long id) {
         try {
@@ -121,6 +126,7 @@ public class DispatchController {
     }
 
     @PostMapping("/{id}/abort")
+    @OperationLog(module = "派单管理", action = "中止工单", bizType = "dispatch_order", bizNo = "#id")
     @PreAuthorize("hasAuthority('dispatch:abort')")
     public Result<DispatchOrder> abort(@PathVariable Long id, @Valid @RequestBody AbortDispatchRequest request) {
         try {
@@ -132,6 +138,7 @@ public class DispatchController {
     }
 
     @PostMapping("/{orderId}/accident-vehicles/{avId}/reassign")
+    @OperationLog(module = "派单管理", action = "改派事故车", bizType = "dispatch_order", bizNo = "#orderId")
     @PreAuthorize("hasAuthority('dispatch:dispatch')")
     public Result<Void> reassignAccidentVehicle(
             @PathVariable Long orderId,
@@ -149,6 +156,7 @@ public class DispatchController {
     }
 
     @PostMapping("/{orderId}/accident-vehicles/{avId}/release")
+    @OperationLog(module = "派单管理", action = "释放认领", bizType = "dispatch_order", bizNo = "#orderId")
     @PreAuthorize("hasAuthority('dispatch:dispatch')")
     public Result<Void> releaseAccidentVehicle(
             @PathVariable Long orderId, @PathVariable Long avId) {
@@ -161,6 +169,7 @@ public class DispatchController {
     }
 
     @PostMapping("/{orderId}/accident-vehicles/{avId}/self-left")
+    @OperationLog(module = "派单管理", action = "标记事故车自离", bizType = "dispatch_order", bizNo = "#orderId")
     @PreAuthorize("hasAuthority('dispatch:edit')")
     public Result<Void> markAccidentVehicleSelfLeft(
             @PathVariable Long orderId, @PathVariable Long avId,

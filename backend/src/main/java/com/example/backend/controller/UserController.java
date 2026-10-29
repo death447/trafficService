@@ -1,5 +1,6 @@
 package com.example.backend.controller;
 
+import com.example.backend.annotation.OperationLog;
 import com.example.backend.common.PageParams;
 import com.example.backend.common.Result;
 import com.example.backend.dto.UserRequest;
@@ -45,6 +46,7 @@ public class UserController {
     }
 
     @PostMapping
+    @OperationLog(module = "用户管理", action = "新增用户", bizType = "user")
     @PreAuthorize("hasAuthority('user:add')")
     public Result<User> createUser(@RequestBody UserRequest request) {
         User user = request.toUser();
@@ -57,6 +59,7 @@ public class UserController {
     }
 
     @PutMapping("/{id}")
+    @OperationLog(module = "用户管理", action = "编辑用户", bizType = "user", bizNo = "#id")
     @PreAuthorize("hasAuthority('user:edit')")
     public Result<User> updateUser(@PathVariable Long id, @RequestBody UserRequest request) {
         User user = userService.findById(id);
@@ -84,6 +87,7 @@ public class UserController {
     }
 
     @DeleteMapping("/{id}")
+    @OperationLog(module = "用户管理", action = "删除用户", bizType = "user", bizNo = "#id")
     @PreAuthorize("hasAuthority('user:delete')")
     public Result<Void> deleteUser(@PathVariable Long id) {
         boolean success = userService.deleteUser(id);
@@ -109,6 +113,7 @@ public class UserController {
     }
 
     @PostMapping("/{userId}/assign-roles")
+    @OperationLog(module = "用户管理", action = "分配角色", bizType = "user", bizNo = "#userId")
     @PreAuthorize("hasAuthority('user:edit')")
     public Result<Void> assignRoles(@PathVariable Long userId, @RequestBody List<Long> roleIds) {
         User user = userService.findById(userId);

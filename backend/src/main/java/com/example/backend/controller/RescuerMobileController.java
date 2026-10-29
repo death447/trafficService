@@ -1,5 +1,6 @@
 package com.example.backend.controller;
 
+import com.example.backend.annotation.OperationLog;
 import com.example.backend.common.Result;
 import com.example.backend.dto.BindVehicleRequest;
 import com.example.backend.dto.CheckinRequest;
@@ -68,6 +69,7 @@ public class RescuerMobileController {
     }
 
     @PutMapping("/profile")
+    @OperationLog(module = "救援执行", action = "修改个人资料")
     @PreAuthorize("hasAuthority('rescuer:profile')")
     public Result<User> updateProfile(@RequestBody RescuerProfileUpdateRequest request) {
         try {
@@ -79,6 +81,7 @@ public class RescuerMobileController {
     }
 
     @PostMapping("/bind-vehicle")
+    @OperationLog(module = "救援执行", action = "绑定救援车辆", bizType = "rescue_vehicle")
     @PreAuthorize("hasAuthority('rescuer:bind-vehicle')")
     public Result<RescueVehicle> bindVehicle(@RequestBody BindVehicleRequest request) {
         try {
@@ -95,6 +98,7 @@ public class RescuerMobileController {
     }
 
     @PostMapping("/location")
+    @OperationLog(module = "救援执行", action = "上报位置")
     @PreAuthorize("hasAuthority('rescuer:location')")
     public Result<LocationReportResponse> reportLocation(@RequestBody LocationReportRequest request) {
         try {
@@ -125,6 +129,7 @@ public class RescuerMobileController {
     }
 
     @PostMapping("/tasks/{id}/accept")
+    @OperationLog(module = "救援执行", action = "接单", bizType = "dispatch_order", bizNo = "#id")
     @PreAuthorize("hasAuthority('rescuer:accept')")
     public Result<DispatchOrder> accept(@PathVariable Long id) {
         try {
@@ -137,6 +142,7 @@ public class RescuerMobileController {
     }
 
     @PostMapping("/tasks/{id}/reject")
+    @OperationLog(module = "救援执行", action = "退单", bizType = "dispatch_order", bizNo = "#id")
     @PreAuthorize("hasAuthority('rescuer:reject')")
     public Result<DispatchOrder> reject(@PathVariable Long id, @RequestBody RejectRequest request) {
         try {
@@ -149,6 +155,7 @@ public class RescuerMobileController {
     }
 
     @PostMapping("/tasks/{id}/checkin")
+    @OperationLog(module = "救援执行", action = "现场签到", bizType = "dispatch_order", bizNo = "#id")
     @PreAuthorize("hasAuthority('rescuer:checkin')")
     public Result<DispatchOrder> checkin(@PathVariable Long id, @RequestBody CheckinRequest request) {
         try {
@@ -165,6 +172,7 @@ public class RescuerMobileController {
     }
 
     @PostMapping("/tasks/{id}/scene")
+    @OperationLog(module = "救援执行", action = "保存现场信息", bizType = "dispatch_order", bizNo = "#id")
     @PreAuthorize("hasAuthority('rescuer:scene')")
     public Result<Void> saveScene(@PathVariable Long id, @RequestBody SceneRequest request) {
         try {
@@ -176,6 +184,7 @@ public class RescuerMobileController {
     }
 
     @PostMapping("/tasks/{id}/park")
+    @OperationLog(module = "救援执行", action = "保存停车信息", bizType = "dispatch_order", bizNo = "#id")
     @PreAuthorize("hasAuthority('rescuer:park')")
     public Result<Void> savePark(@PathVariable Long id, @RequestBody ParkRequest request) {
         try {
@@ -207,6 +216,7 @@ public class RescuerMobileController {
     }
 
     @PostMapping("/tasks/{id}/detain-in")
+    @OperationLog(module = "救援执行", action = "入库登记", bizType = "dispatch_order", bizNo = "#id")
     @PreAuthorize("hasAuthority('rescuer:park')")
     public Result<DetainedVehicle> detainIn(@PathVariable Long id, @RequestBody DetainInRequest request) {
         try {
@@ -237,6 +247,7 @@ public class RescuerMobileController {
     }
 
     @PostMapping("/detain/{detainId}/media")
+    @OperationLog(module = "救援执行", action = "上传扣留材料", bizType = "detained_vehicle", bizNo = "#detainId")
     @PreAuthorize("hasAuthority('rescuer:park')")
     public Result<DetainMedia> addDetainMedia(@PathVariable Long detainId,
                                               @RequestParam MultipartFile file,
@@ -249,6 +260,7 @@ public class RescuerMobileController {
     }
 
     @PostMapping("/tasks/{id}/media")
+    @OperationLog(module = "救援执行", action = "上传现场材料", bizType = "dispatch_order", bizNo = "#id")
     @PreAuthorize("hasAuthority('rescuer:scene') or hasAuthority('rescuer:park')")
     public Result<DispatchMedia> addMedia(
             @PathVariable Long id,
@@ -274,6 +286,7 @@ public class RescuerMobileController {
     }
 
     @DeleteMapping("/tasks/{id}/media/{mediaId}")
+    @OperationLog(module = "救援执行", action = "删除现场材料", bizType = "dispatch_order", bizNo = "#id")
     @PreAuthorize("hasAuthority('rescuer:scene') or hasAuthority('rescuer:park')")
     public Result<Void> deleteMedia(@PathVariable Long id, @PathVariable Long mediaId) {
         try {
@@ -287,6 +300,7 @@ public class RescuerMobileController {
     }
 
     @PostMapping("/tasks/{id}/complete")
+    @OperationLog(module = "救援执行", action = "完成任务", bizType = "dispatch_order", bizNo = "#id")
     @PreAuthorize("hasAuthority('rescuer:complete')")
     public Result<DispatchOrder> complete(@PathVariable Long id) {
         try {
@@ -308,6 +322,7 @@ public class RescuerMobileController {
     }
 
     @PostMapping("/tasks/{orderId}/accident-vehicles/{avId}/claim")
+    @OperationLog(module = "救援执行", action = "认领事故车", bizType = "dispatch_order", bizNo = "#orderId")
     @PreAuthorize("hasAuthority('rescuer:claim')")
     public Result<DispatchAccidentVehicle> claimAccidentVehicle(
             @PathVariable Long orderId, @PathVariable Long avId) {
@@ -320,6 +335,7 @@ public class RescuerMobileController {
     }
 
     @PostMapping("/tasks/{orderId}/accident-vehicles/{avId}/release")
+    @OperationLog(module = "救援执行", action = "释放事故车", bizType = "dispatch_order", bizNo = "#orderId")
     @PreAuthorize("hasAuthority('rescuer:claim')")
     public Result<Void> releaseAccidentVehicle(
             @PathVariable Long orderId, @PathVariable Long avId) {
@@ -332,6 +348,7 @@ public class RescuerMobileController {
     }
 
     @PostMapping("/tasks/{orderId}/accident-vehicles/{avId}/done")
+    @OperationLog(module = "救援执行", action = "标记事故车已处理", bizType = "dispatch_order", bizNo = "#orderId")
     @PreAuthorize("hasAuthority('rescuer:scene')")
     public Result<Void> markAccidentVehicleDone(
             @PathVariable Long orderId, @PathVariable Long avId) {
@@ -344,6 +361,7 @@ public class RescuerMobileController {
     }
 
     @PostMapping("/tasks/{orderId}/accident-vehicles/{avId}/self-left")
+    @OperationLog(module = "救援执行", action = "标记事故车自离", bizType = "dispatch_order", bizNo = "#orderId")
     @PreAuthorize("hasAuthority('rescuer:scene')")
     public Result<Void> markAccidentVehicleSelfLeft(
             @PathVariable Long orderId, @PathVariable Long avId,

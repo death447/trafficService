@@ -1,5 +1,6 @@
 package com.example.backend.controller;
 
+import com.example.backend.annotation.OperationLog;
 import com.example.backend.common.PageParams;
 import com.example.backend.common.Result;
 import com.example.backend.dto.DictItemRequest;
@@ -45,6 +46,7 @@ public class SysDictController {
     }
 
     @PostMapping
+    @OperationLog(module = "字典管理", action = "新增字典项", bizType = "sys_dict_item")
     @PreAuthorize("hasAuthority('dict:add')")
     public Result<Void> create(@RequestBody DictItemRequest request) {
         try {
@@ -58,6 +60,7 @@ public class SysDictController {
     }
 
     @PutMapping("/{id}")
+    @OperationLog(module = "字典管理", action = "编辑字典项", bizType = "sys_dict_item", bizNo = "#id")
     @PreAuthorize("hasAuthority('dict:edit')")
     public Result<Void> update(@PathVariable Long id, @RequestBody DictItemRequest request) {
         try {
@@ -71,6 +74,7 @@ public class SysDictController {
     }
 
     @DeleteMapping("/{id}")
+    @OperationLog(module = "字典管理", action = "删除字典项", bizType = "sys_dict_item", bizNo = "#id")
     @PreAuthorize("hasAuthority('dict:delete')")
     public Result<Void> delete(@PathVariable Long id) {
         try {

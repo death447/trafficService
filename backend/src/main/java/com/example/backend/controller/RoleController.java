@@ -1,5 +1,6 @@
 package com.example.backend.controller;
 
+import com.example.backend.annotation.OperationLog;
 import com.example.backend.common.PageParams;
 import com.example.backend.common.Result;
 import com.example.backend.entity.Role;
@@ -43,6 +44,7 @@ public class RoleController {
     }
 
     @PostMapping
+    @OperationLog(module = "角色管理", action = "新增角色", bizType = "role")
     @PreAuthorize("hasAuthority('role:add')")
     public Result<Role> createRole(@RequestBody Role role) {
         if (roleService.findByRoleCode(role.getRoleCode()) != null) {
@@ -58,6 +60,7 @@ public class RoleController {
     }
 
     @PutMapping("/{id}")
+    @OperationLog(module = "角色管理", action = "编辑角色", bizType = "role", bizNo = "#id")
     @PreAuthorize("hasAuthority('role:edit')")
     public Result<Role> updateRole(@PathVariable Long id, @RequestBody Role role) {
         Role existingRole = roleService.findById(id);
@@ -80,6 +83,7 @@ public class RoleController {
     }
 
     @DeleteMapping("/{id}")
+    @OperationLog(module = "角色管理", action = "删除角色", bizType = "role", bizNo = "#id")
     @PreAuthorize("hasAuthority('role:delete')")
     public Result<Void> deleteRole(@PathVariable Long id) {
         try {
@@ -102,6 +106,7 @@ public class RoleController {
     }
 
     @PostMapping("/{id}/assign-permissions")
+    @OperationLog(module = "角色管理", action = "分配权限", bizType = "role", bizNo = "#id")
     @PreAuthorize("hasAuthority('role:edit')")
     public Result<Void> assignPermissions(@PathVariable Long id, @RequestBody List<Long> permissionIds) {
         boolean success = roleService.assignPermissions(id, permissionIds);
@@ -113,6 +118,7 @@ public class RoleController {
     }
 
     @PostMapping("/{roleId}/add-permission/{permissionId}")
+    @OperationLog(module = "角色管理", action = "授予权限", bizType = "role", bizNo = "#roleId")
     @PreAuthorize("hasAuthority('role:edit')")
     public Result<Void> addPermission(@PathVariable Long roleId, @PathVariable Long permissionId) {
         boolean success = roleService.addPermission(roleId, permissionId);
@@ -124,6 +130,7 @@ public class RoleController {
     }
 
     @DeleteMapping("/{roleId}/remove-permission/{permissionId}")
+    @OperationLog(module = "角色管理", action = "收回权限", bizType = "role", bizNo = "#roleId")
     @PreAuthorize("hasAuthority('role:edit')")
     public Result<Void> removePermission(@PathVariable Long roleId, @PathVariable Long permissionId) {
         boolean success = roleService.removePermission(roleId, permissionId);

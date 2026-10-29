@@ -1,5 +1,6 @@
 package com.example.backend.controller;
 
+import com.example.backend.annotation.OperationLog;
 import com.example.backend.common.PageParams;
 import com.example.backend.common.Result;
 import com.example.backend.dto.PoliceTaskDetail;
@@ -42,6 +43,7 @@ public class PoliceMobileController {
     }
 
     @PostMapping("/tasks/{id}/rate")
+    @OperationLog(module = "事故处理", action = "事故评价", bizType = "dispatch_order", bizNo = "#id")
     @PreAuthorize("hasAuthority('accident:rate')")
     public Result<DispatchOrderEvaluation> rate(@PathVariable Long id, @RequestBody RateTaskRequest request) {
         try {

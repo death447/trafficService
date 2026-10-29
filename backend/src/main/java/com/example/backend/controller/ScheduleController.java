@@ -1,5 +1,6 @@
 package com.example.backend.controller;
 
+import com.example.backend.annotation.OperationLog;
 import com.example.backend.common.PageParams;
 import com.example.backend.common.Result;
 import com.example.backend.dto.ScheduleRequest;
@@ -45,6 +46,7 @@ public class ScheduleController {
     }
 
     @PostMapping
+    @OperationLog(module = "排班管理", action = "新增排班", bizType = "duty_schedule")
     @PreAuthorize("hasAuthority('schedule:add')")
     public Result<Void> create(@RequestBody ScheduleRequest request) {
         try {
@@ -59,6 +61,7 @@ public class ScheduleController {
     }
 
     @PutMapping("/{id}")
+    @OperationLog(module = "排班管理", action = "编辑排班", bizType = "duty_schedule", bizNo = "#id")
     @PreAuthorize("hasAuthority('schedule:edit')")
     public Result<Void> update(@PathVariable Long id, @RequestBody ScheduleRequest request) {
         try {
@@ -73,6 +76,7 @@ public class ScheduleController {
     }
 
     @DeleteMapping("/{id}")
+    @OperationLog(module = "排班管理", action = "删除排班", bizType = "duty_schedule", bizNo = "#id")
     @PreAuthorize("hasAuthority('schedule:delete')")
     public Result<Void> delete(@PathVariable Long id) {
         try {

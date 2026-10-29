@@ -1,5 +1,6 @@
 package com.example.backend.controller;
 
+import com.example.backend.annotation.OperationLog;
 import com.example.backend.common.PageParams;
 import com.example.backend.common.Result;
 import com.example.backend.dto.DetainInRequest;
@@ -64,6 +65,7 @@ public class DetainedVehicleController {
     }
 
     @PostMapping
+    @OperationLog(module = "扣留车辆", action = "入库登记", bizType = "detained_vehicle", bizNo = "#request.plateNo")
     @PreAuthorize("hasAuthority('detain:add')")
     public Result<DetainedVehicle> checkIn(@RequestBody DetainInRequest request) {
         try {
@@ -74,6 +76,7 @@ public class DetainedVehicleController {
     }
 
     @PutMapping("/{id}")
+    @OperationLog(module = "扣留车辆", action = "编辑", bizType = "detained_vehicle", bizNo = "#id")
     @PreAuthorize("hasAuthority('detain:edit')")
     public Result<Void> update(@PathVariable Long id, @RequestBody DetainUpdateRequest request) {
         try {
@@ -88,6 +91,7 @@ public class DetainedVehicleController {
     }
 
     @PostMapping("/{id}/out")
+    @OperationLog(module = "扣留车辆", action = "出库", bizType = "detained_vehicle", bizNo = "#id")
     @PreAuthorize("hasAuthority('detain:out')")
     public Result<Void> checkOut(@PathVariable Long id) {
         try {
@@ -102,6 +106,7 @@ public class DetainedVehicleController {
     }
 
     @PostMapping("/{id}/clear")
+    @OperationLog(module = "扣留车辆", action = "清理", bizType = "detained_vehicle", bizNo = "#id")
     @PreAuthorize("hasAuthority('detain:clear')")
     public Result<Void> clear(@PathVariable Long id) {
         try {
@@ -126,6 +131,7 @@ public class DetainedVehicleController {
     }
 
     @PostMapping("/{id}/media")
+    @OperationLog(module = "扣留车辆", action = "上传取证材料", bizType = "detained_vehicle", bizNo = "#id")
     @PreAuthorize("hasAuthority('detain:add')")
     public Result<DetainMedia> addMedia(
             @PathVariable Long id,
@@ -139,6 +145,7 @@ public class DetainedVehicleController {
     }
 
     @DeleteMapping("/{id}/media/{mediaId}")
+    @OperationLog(module = "扣留车辆", action = "删除取证材料", bizType = "detained_vehicle", bizNo = "#id")
     @PreAuthorize("hasAuthority('detain:edit')")
     public Result<Void> deleteMedia(@PathVariable Long id, @PathVariable Long mediaId) {
         try {

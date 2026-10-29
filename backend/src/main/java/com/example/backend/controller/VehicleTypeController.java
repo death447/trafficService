@@ -1,5 +1,6 @@
 package com.example.backend.controller;
 
+import com.example.backend.annotation.OperationLog;
 import com.example.backend.common.PageParams;
 import com.example.backend.common.Result;
 import com.example.backend.dto.VehicleTypeRequest;
@@ -46,6 +47,7 @@ public class VehicleTypeController {
     }
 
     @PostMapping
+    @OperationLog(module = "车型管理", action = "新增车型", bizType = "accident_vehicle_type")
     @PreAuthorize("hasAuthority('vehicle-type:add')")
     public Result<Void> create(@RequestBody VehicleTypeRequest request) {
         try {
@@ -60,6 +62,7 @@ public class VehicleTypeController {
     }
 
     @PutMapping("/{id}")
+    @OperationLog(module = "车型管理", action = "编辑车型", bizType = "accident_vehicle_type", bizNo = "#id")
     @PreAuthorize("hasAuthority('vehicle-type:edit')")
     public Result<Void> update(@PathVariable Long id, @RequestBody VehicleTypeRequest request) {
         try {
