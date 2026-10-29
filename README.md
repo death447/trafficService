@@ -136,6 +136,22 @@ Authorization: Bearer <token>
 
 权限基于 RBAC：用户可拥有多个角色，角色关联权限（模块/按钮/API）。JWT 登录时加载当前权限列表；**修改角色或权限后需重新登录** 才能刷新 token 中的权限。
 
+## 操作日志
+
+所有写操作（POST/PUT/DELETE/PATCH）都会写入 `sys_oper_log`，记录操作人、来源（PC/移动端）、入参、响应体、结果、耗时与 IP；密码、token 等字段自动脱敏。
+
+- PC 后台入口：`系统管理 → 操作日志`（权限 `log:manage` 控制菜单，`log:query` 控制查询接口）
+- 支持按模块、操作、工单号/业务号、操作人、结果、时间范围筛选，点「详情」可查入参与响应
+- 工单相关日志会解析出工单号（如 `RO202610280002`），可直接按工单号检索
+- **约定**：新增写接口时需在控制器方法上加注解，否则不会留痕
+
+```java
+@PostMapping("/{id}/assign")
+@OperationLog(module = "派单管理", action = "派单", bizType = "dispatch_order", bizNo = "#id")
+@PreAuthorize("hasAuthority('dispatch:dispatch')")
+public Result<DispatchOrder> assign(@PathVariable Long id, @RequestBody AssignDispatchRequest request) { ... }
+```
+
 ## 项目说明
 
 ### 前端项目

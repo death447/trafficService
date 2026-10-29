@@ -1,6 +1,6 @@
 # 操作日志 Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** 为系统补上可检索的操作日志：注解 + AOP 采集所有写接口，PC 后台独立菜单可筛选查看调阅。
 
@@ -62,7 +62,7 @@
 **Interfaces:**
 - Produces: 表 `sys_oper_log`；权限 `log:manage`(78)、`log:query`(79)，已授予 ADMIN。
 
-- [ ] **Step 1: 写迁移脚本**
+- [x] **Step 1: 写迁移脚本**
 
 ```sql
 -- 操作日志（2026-10-29）
@@ -107,7 +107,7 @@ SELECT r.id, p.id FROM `role` r JOIN `permission` p ON p.permission_code IN ('lo
    AND NOT EXISTS (SELECT 1 FROM `role_permission` rp WHERE rp.role_id = r.id AND rp.permission_id = p.id);
 ```
 
-- [ ] **Step 2: 执行迁移并校验**
+- [x] **Step 2: 执行迁移并校验**
 
 Run:
 ```powershell
@@ -116,7 +116,7 @@ $env:MYSQL_PWD="minth@888"
 ```
 Expected: 无报错；`SELECT COUNT(*) FROM sys_oper_log` 为 0；`SELECT id,permission_code FROM permission WHERE id IN (78,79)` 两行。
 
-- [ ] **Step 3: 同步 init.sql 并提交**
+- [x] **Step 3: 同步 init.sql 并提交**
 
 把同一段 DDL 与权限插入追加到 `database/init.sql` 末尾，然后：
 
@@ -142,13 +142,13 @@ git commit -m "feat(log): 新增操作日志表与查询权限"
   - `SysOperLog findById(Long id)`
   - `List<String> distinctModules()` / `List<String> distinctActions(String module)`
 
-- [ ] **Step 1: 实体**
+- [x] **Step 1: 实体**
 
 `SysOperLog` 字段与表一一对应（`id, module, action, bizType, bizId, bizNo, operatorId, operatorName, operatorRealName, operatorType, requestMethod, requestUrl, classMethod, requestParams, responseBody, status, errorMsg, costMs, clientIp, userAgent, createTime`），`@Data`。
 
 `OperLogSummary` 为列表专用：`id, module, action, bizType, bizId, bizNo, operatorId, operatorName, operatorRealName, operatorType, requestMethod, requestUrl, status, errorMsg, costMs, clientIp, createTime`（不含 `requestParams`/`responseBody`）。
 
-- [ ] **Step 2: Mapper（注解 + `<script>` 动态条件）**
+- [x] **Step 2: Mapper（注解 + `<script>` 动态条件）**
 
 ```java
 @Mapper
@@ -167,12 +167,12 @@ public interface SysOperLogMapper {
 
 条件：`module='...'`、`action LIKE`、`(operator_name LIKE OR operator_real_name LIKE)`、`biz_no LIKE`、`status=`、`create_time >= from`、`create_time < to`；排序 `ORDER BY id DESC`；分页 `LIMIT #{offset}, #{size}`。
 
-- [ ] **Step 3: 编译**
+- [x] **Step 3: 编译**
 
 Run: `cd backend; mvn -q -DskipTests compile`
 Expected: BUILD SUCCESS
 
-- [ ] **Step 4: 提交**
+- [x] **Step 4: 提交**
 
 ```bash
 git add backend/src/main/java/com/example/backend/entity/SysOperLog.java backend/src/main/java/com/example/backend/entity/OperLogSummary.java backend/src/main/java/com/example/backend/mapper/SysOperLogMapper.java
@@ -196,7 +196,7 @@ git commit -m "feat(log): 操作日志实体与 Mapper"
   - `Map<String,Object> OperationLogService.options()`
 - Consumes: `SysOperLogMapper`（Task 2）、`PageParams`.
 
-- [ ] **Step 1: 先写失败测试**
+- [x] **Step 1: 先写失败测试**
 
 `OperationLogServiceTest`（`@ExtendWith(MockitoExtension.class)`，mock mapper）：
 1. `list` 传入筛选条件后 `verify(mapper).count(...)` 与 `verify(mapper).selectPage(...)` 参数一致，返回 `total/list/page/size` 四个键；
@@ -208,12 +208,12 @@ git commit -m "feat(log): 操作日志实体与 Mapper"
 - `GET /api/operation-logs/9` 返回 `$.data.id=9`；
 - `from` 传 `2026-10-01 00:00:00` 能被解析（`@DateTimeFormat(pattern = "yyyy-MM-dd HH:mm:ss")`）。
 
-- [ ] **Step 2: 运行确认失败**
+- [x] **Step 2: 运行确认失败**
 
 Run: `cd backend; mvn -q -Dtest=OperationLogServiceTest,OperationLogControllerTest test`
 Expected: 编译失败/用例失败（类不存在）。
 
-- [ ] **Step 3: 实现 Service 与 Controller**
+- [x] **Step 3: 实现 Service 与 Controller**
 
 Controller 三个端点全部加 `@PreAuthorize("hasAuthority('log:query')")`，异常按现有控制器风格 `try/catch → Result.error(e.getMessage())`：
 
@@ -234,12 +234,12 @@ public Result<Map<String, Object>> list(
 @GetMapping("/options") public Result<Map<String, Object>> options()
 ```
 
-- [ ] **Step 4: 测试通过**
+- [x] **Step 4: 测试通过**
 
 Run: `cd backend; mvn -q -Dtest=OperationLogServiceTest,OperationLogControllerTest test`
 Expected: 全部 PASS。
 
-- [ ] **Step 5: 提交**
+- [x] **Step 5: 提交**
 
 ```bash
 git add backend/src/main/java/com/example/backend/service/OperationLogService.java backend/src/main/java/com/example/backend/controller/OperationLogController.java backend/src/test/java/com/example/backend/service/OperationLogServiceTest.java backend/src/test/java/com/example/backend/controller/OperationLogControllerTest.java
@@ -265,7 +265,7 @@ git commit -m "feat(log): 操作日志查询服务与接口"
   - `OperationLogAspect.around(ProceedingJoinPoint pjp, OperationLog ann)` — 采集并落库
 - Consumes: `SysOperLogMapper`、`UserMapper`、`DispatchOrderMapper`、`ObjectMapper`.
 
-- [ ] **Step 1: 先写脱敏工具测试**
+- [x] **Step 1: 先写脱敏工具测试**
 
 `LogPayloadSanitizerTest`：
 1. `{"username":"admin","password":"123456"}` → 输出不含 `123456`，含 `***`；
@@ -274,7 +274,7 @@ git commit -m "feat(log): 操作日志查询服务与接口"
 4. `MultipartFile` 只输出 `fileName`/`size`；
 5. 不可序列化对象返回 `"[unserializable]"`。
 
-- [ ] **Step 2: 写切面测试**
+- [x] **Step 2: 写切面测试**
 
 `OperationLogAspectTest`（Mockito mock mapper/userMapper/orderMapper；`MockHttpServletRequest` 通过 `RequestContextHolder.setRequestAttributes`）：
 1. 正常返回 `Result.success(...)` → 捕获 `insert` 的实体，断言 `module/action/requestUrl/status=1/operatorName/costMs!=null`；
@@ -284,12 +284,12 @@ git commit -m "feat(log): 操作日志查询服务与接口"
 5. `bizType="dispatch_order"` 且返回 `Result<DispatchOrder>` → `bizNo` 等于该单 `orderNo`；
 6. 无登录态（`SecurityContextHolder.clearContext()`）且注解 `operatorName="#request.username"` → `operatorName` 取该值。
 
-- [ ] **Step 3: 运行确认失败**
+- [x] **Step 3: 运行确认失败**
 
 Run: `cd backend; mvn -q -Dtest=LogPayloadSanitizerTest,OperationLogAspectTest test`
 Expected: 编译失败（类不存在）。
 
-- [ ] **Step 4: 实现三件套**
+- [x] **Step 4: 实现三件套**
 
 要点（完整实现按设计文档）：
 - `@Around("@annotation(ann)")`；进入前取 `CustomUserDetails`、`HttpServletRequest`、IP（`X-Forwarded-For` 首个 → `X-Real-IP` → `remoteAddr`）、UA。
@@ -299,12 +299,12 @@ Expected: 编译失败（类不存在）。
 - 写入：`try { mapper.insert(row); } catch (Exception e) { log.warn("操作日志写入失败", e); }`。
 - 参数名：`DefaultParameterNameDiscoverer`，同时注册 `#p0..#pN` 别名；SpEL 用 `StandardEvaluationContext`。
 
-- [ ] **Step 5: 测试通过**
+- [x] **Step 5: 测试通过**
 
 Run: `cd backend; mvn -q -Dtest=LogPayloadSanitizerTest,OperationLogAspectTest test`
 Expected: 全部 PASS。
 
-- [ ] **Step 6: 提交**
+- [x] **Step 6: 提交**
 
 ```bash
 git add backend/src/main/java/com/example/backend/annotation backend/src/main/java/com/example/backend/aspect backend/src/test/java/com/example/backend/aspect
@@ -320,7 +320,7 @@ git commit -m "feat(log): 操作日志注解与采集切面"
 **Interfaces:**
 - Consumes: `@OperationLog`（Task 4）。
 
-- [ ] **Step 1: 逐个控制器加注解**
+- [x] **Step 1: 逐个控制器加注解**
 
 规则示例：
 
@@ -336,7 +336,7 @@ public Result<DispatchOrder> assign(@PathVariable Long id, @Valid @RequestBody A
 - 工单相关：`bizType = "dispatch_order"`，`bizNo = "#id"` / `"#orderId"` / 创建接口留空（切面从返回值取）。
 - 媒体上传：`bizNo` 留空即可，切面自动把 `MultipartFile` 记成文件名。
 
-- [ ] **Step 2: 自查覆盖率**
+- [x] **Step 2: 自查覆盖率**
 
 Run:
 ```powershell
@@ -344,12 +344,12 @@ Select-String -Path backend\src\main\java\com\example\backend\controller\*.java 
 ```
 逐条核对其下方 3 行内是否有 `@OperationLog`，允许的唯一例外：`ReportController`（只读）。
 
-- [ ] **Step 3: 全量测试**
+- [x] **Step 3: 全量测试**
 
 Run: `cd backend; mvn -q test`
 Expected: 全部通过（现有 255 个用例 + 新增用例）。
 
-- [ ] **Step 4: 提交**
+- [x] **Step 4: 提交**
 
 ```bash
 git add backend/src/main/java/com/example/backend/controller
@@ -369,7 +369,7 @@ git commit -m "feat(log): 为全部写接口接入操作日志"
 **Interfaces:**
 - Consumes: `GET /api/operation-logs`、`/{id}`、`/options`。
 
-- [ ] **Step 1: API 模块**
+- [x] **Step 1: API 模块**
 
 ```js
 import request from '../utils/request'
@@ -385,11 +385,11 @@ export function getLogOptions() {
 }
 ```
 
-- [ ] **Step 2: 列表页**
+- [x] **Step 2: 列表页**
 
 结构与 `DictList.vue` 一致：筛选区（模块 select、操作 input、工单号 input、操作人 input、结果 select、起止时间 `datetime-local`）、表格、`PaginationBar`、详情弹窗（基本信息 + 入参 / 响应 / 错误三个 `<pre>`）。请求参数把 `datetime-local` 的 `T` 换成空格再提交。
 
-- [ ] **Step 3: 路由与导航**
+- [x] **Step 3: 路由与导航**
 
 `router/index.js`：
 
@@ -404,12 +404,12 @@ export function getLogOptions() {
 
 `App.vue`：在「字典管理」之后加入 `<router-link v-auth="'log:manage'" to="/operation-logs" class="nav-item" active-class="active">` + `<span class="nav-ico">志</span>` + `操作日志`，并在页面标题映射表加 `'/operation-logs': '操作日志'`。
 
-- [ ] **Step 4: 构建**
+- [x] **Step 4: 构建**
 
 Run: `cd frontend; npm run build`
 Expected: 构建成功。
 
-- [ ] **Step 5: 提交**
+- [x] **Step 5: 提交**
 
 ```bash
 git add frontend/src/api/operationLog.js frontend/src/views/log/OperationLogList.vue frontend/src/router/index.js frontend/src/App.vue
@@ -420,11 +420,11 @@ git commit -m "feat(log): PC 端操作日志页面"
 
 ### Task 7: 端到端冒烟
 
-- [ ] **Step 1: 启动后端与新前端**
+- [x] **Step 1: 启动后端与新前端**
 
 按现有方式启动 MySQL；`cd backend; mvn spring-boot:run`；`cd frontend; npm run dev`。
 
-- [ ] **Step 2: 触发写操作**
+- [x] **Step 2: 触发写操作**
 
 用 admin 登录拿 token，调用一次派单接口（或从 PC 页面操作一次），随后：
 
@@ -434,11 +434,11 @@ FROM sys_oper_log ORDER BY id DESC LIMIT 5;
 ```
 Expected: 新增记录，`biz_no` 为 `RO2026...`，`request_params` 不含明文密码。
 
-- [ ] **Step 3: 页面验证**
+- [x] **Step 3: 页面验证**
 
 打开 `/operation-logs`，按工单号筛选能查到刚产生的记录，点「详情」能看到入参与响应。
 
-- [ ] **Step 4: 提交与收尾**
+- [x] **Step 4: 提交与收尾**
 
 ```bash
 git add -A
