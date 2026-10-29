@@ -106,6 +106,12 @@ const routes = [
     name: 'DictList',
     component: () => import('../views/dict/DictList.vue'),
     meta: { permissions: ['dict:manage'] }
+  },
+  {
+    path: '/operation-logs',
+    name: 'OperationLogList',
+    component: () => import('../views/log/OperationLogList.vue'),
+    meta: { permissions: ['log:manage'] }
   }
 ]
 

@@ -135,6 +135,15 @@
           <span class="nav-ico">典</span>
           字典管理
         </router-link>
+        <router-link
+          v-auth="'log:manage'"
+          to="/operation-logs"
+          class="nav-item"
+          active-class="active"
+        >
+          <span class="nav-ico">志</span>
+          操作日志
+        </router-link>
       </nav>
 
       <div class="sidebar-foot">
@@ -204,6 +213,7 @@ const pageTitle = computed(() => {
     '/schedules': '排班管理',
     '/vehicle-types': '车型管理',
     '/dicts': '字典管理',
+    '/operation-logs': '操作日志',
     '/reports': '报表',
     '/403': '访问受限'
   }
