@@ -117,4 +117,11 @@ class UserServiceTest {
         assertNull(user.getPhone());
         verify(userMapper).update(user);
     }
+
+    @Test
+    void clearDingtalkBind_delegatesToMapper() {
+        userService.clearDingtalkBind(12L);
+
+        verify(userMapper).clearDingtalkBind(12L);
+    }
 }

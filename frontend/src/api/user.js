@@ -27,3 +27,7 @@ export function assignUserRoles(userId, roleIds) {
 export function getUserRoles(id) {
   return request.get(`/user/${id}/roles`)
 }
+
+export function unbindDingtalk(id) {
+  return request.delete(`/user/${id}/dingtalk-bind`)
+}

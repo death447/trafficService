@@ -93,6 +93,10 @@ public class UserService {
         return userMapper.deleteById(id) > 0;
     }
 
+    public void clearDingtalkBind(Long id) {
+        userMapper.clearDingtalkBind(id);
+    }
+
     public List<com.example.backend.entity.Role> getUserRoles(Long userId) {
         return userMapper.findRolesByUserId(userId);
     }

@@ -98,6 +98,14 @@ public class UserController {
         }
     }
 
+    @DeleteMapping("/{id}/dingtalk-bind")
+    @OperationLog(module = "用户管理", action = "解除钉钉绑定", bizType = "user", bizNo = "#id")
+    @PreAuthorize("hasAuthority('user:edit')")
+    public Result<Void> unbindDingtalk(@PathVariable Long id) {
+        userService.clearDingtalkBind(id);
+        return Result.success(null);
+    }
+
     @GetMapping("/{id}/roles")
     @PreAuthorize("hasAuthority('user:query')")
     public Result<List<Role>> getUserRoles(@PathVariable Long id) {

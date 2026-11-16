@@ -18,6 +18,7 @@
           <th>手机号</th>
           <th>真实姓名</th>
           <th>状态</th>
+          <th>钉钉</th>
           <th>角色</th>
           <th>操作</th>
         </tr>
@@ -33,12 +34,23 @@
               {{ user.status === 1 ? '启用' : '停用' }}
             </span>
           </td>
+          <td>
+            <span :class="['badge', isDingtalkBound(user) ? 'badge-success' : 'badge-muted']">
+              {{ isDingtalkBound(user) ? '已绑定' : '未绑定' }}
+            </span>
+          </td>
           <td>{{ roleNames(user) }}</td>
           <td class="actions">
             <button v-auth="'user:edit'" type="button" @click="openEdit(user)">编辑</button>
             <button v-auth="'user:edit'" type="button" @click="toggleStatus(user)">
               {{ user.status === 1 ? '停用' : '启用' }}
             </button>
+            <button
+              v-if="isDingtalkBound(user)"
+              v-auth="'user:edit'"
+              type="button"
+              @click="onUnbindDingtalk(user)"
+            >解绑钉钉</button>
             <button v-auth="'user:delete'" type="button" class="danger" @click="onDelete(user)">删除</button>
           </td>
         </tr>
@@ -103,7 +115,7 @@
 
 <script setup>
 import { onMounted, reactive, ref } from 'vue'
-import { getUserList, createUser, updateUser, deleteUser, getUserRoles } from '../../api/user'
+import { getUserList, createUser, updateUser, deleteUser, getUserRoles, unbindDingtalk } from '../../api/user'
 import { getRoleList } from '../../api/role'
 import PaginationBar from '../../components/PaginationBar.vue'
 
@@ -129,6 +141,10 @@ const form = reactive({
 
 function roleNames(user) {
   return (user.roles || []).map((r) => r.roleName).join('、') || '—'
+}
+
+function isDingtalkBound(user) {
+  return !!(user.dingtalkUserid && String(user.dingtalkUserid).trim())
 }
 
 function resetForm() {
@@ -259,6 +275,17 @@ async function onDelete(user) {
     await loadUsers()
   } catch (e) {
     error.value = e.response?.data?.message || e.message || '删除失败'
+  }
+}
+
+async function onUnbindDingtalk(user) {
+  if (!confirm(`确认解除用户「${user.username}」的钉钉绑定？`)) return
+  error.value = ''
+  try {
+    await unbindDingtalk(user.id)
+    await loadUsers()
+  } catch (e) {
+    error.value = e.response?.data?.message || e.message || '解绑失败'
   }
 }
 

@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -60,5 +61,14 @@ class UserControllerTest {
         assertEquals(Long.class, roleIds.get(0).getClass());
         assertEquals("carol", userCaptor.getValue().getUsername());
         assertEquals("secret", userCaptor.getValue().getPassword());
+    }
+
+    @Test
+    void unbindDingtalk_clearsBindViaService() throws Exception {
+        mockMvc.perform(delete("/api/user/7/dingtalk-bind"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200));
+
+        verify(userService).clearDingtalkBind(7L);
     }
 }
