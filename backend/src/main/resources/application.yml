@@ -27,3 +27,9 @@ app:
     # 生产环境请用环境变量覆盖；长度建议 >= 32 字节
     secret: "vue-springboot-rbac-jwt-secret-change-me-32bytes"
     expiration-ms: 7200000
+  dingtalk:
+    enabled: ${DINGTALK_ENABLED:false}
+    corp-id: ${DINGTALK_CORP_ID:}
+    app-key: ${DINGTALK_APP_KEY:}
+    app-secret: ${DINGTALK_APP_SECRET:}
+    agent-id: ${DINGTALK_AGENT_ID:}
