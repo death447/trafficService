@@ -84,7 +84,10 @@ async function runDingTalkSso() {
     if (ssoCancelled.value) return
     const res = await dingtalkLogin(authCode)
     if (ssoCancelled.value) return
-    applyLoginSuccess(res.data || {})
+    if (!applyLoginSuccess(res.data || {})) {
+      ssoCancelled.value = true
+      ssoPending.value = false
+    }
   } catch (e) {
     if (ssoCancelled.value) return
     if (e && e.code === 40401) {
