@@ -14,6 +14,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -33,6 +34,11 @@ public class AuthService {
         Authentication authentication = authenticationManager.authenticate(
                 new UsernamePasswordAuthenticationToken(request.getUsername(), request.getPassword()));
         CustomUserDetails user = (CustomUserDetails) authentication.getPrincipal();
+        return toLoginResponse(user);
+    }
+
+    /** 密码登录与钉钉免登/绑定共用的 JWT + 权限/角色组装。 */
+    public LoginResponse toLoginResponse(CustomUserDetails user) {
         String token = tokenProvider.generateToken(user);
         List<String> permissions = user.getAuthorities().stream()
                 .map(a -> a.getAuthority()).collect(Collectors.toList());
@@ -45,6 +51,18 @@ public class AuthService {
                 .permissions(permissions)
                 .roles(roles)
                 .build();
+    }
+
+    /** 从实体用户加载权限并签发 token（钉钉免登路径）。 */
+    public LoginResponse toLoginResponse(User user) {
+        List<Permission> permissionEntities = userMapper.findPermissionsByUserId(user.getId());
+        List<SimpleGrantedAuthority> authorities = permissionEntities.stream()
+                .map(p -> new SimpleGrantedAuthority(p.getPermissionCode()))
+                .collect(Collectors.toList());
+        boolean enabled = user.getStatus() == null || user.getStatus() == 1;
+        CustomUserDetails details = new CustomUserDetails(
+                user.getId(), user.getUsername(), user.getPassword(), enabled, authorities);
+        return toLoginResponse(details);
     }
 
     public MeResponse getMe(Long userId) {

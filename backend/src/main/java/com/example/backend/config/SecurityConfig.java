@@ -47,7 +47,14 @@ public class SecurityConfig {
                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))
                 .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/api/auth/login", "/api/hello").permitAll()
+                        .requestMatchers(
+                                "/api/auth/login",
+                                "/api/auth/dingtalk/login",
+                                "/api/auth/dingtalk/bind",
+                                "/api/auth/dingtalk/client-config",
+                                "/api/auth/dingtalk/jsapi-config",
+                                "/api/hello"
+                        ).permitAll()
                         .requestMatchers(HttpMethod.GET, "/uploads/**").permitAll()
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .anyRequest().authenticated()
