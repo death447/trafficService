@@ -12,6 +12,7 @@ import com.example.backend.security.CustomUserDetails;
 import com.example.backend.service.DingTalkAuthService;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -59,6 +60,9 @@ public class DingTalkAuthController {
         try {
             return Result.success(dingTalkAuthService.bind(
                     request.getAuthCode(), request.getUsername(), request.getPassword()));
+        } catch (AuthenticationException e) {
+            // Same contract as AuthController.login → GlobalExceptionHandler (HTTP 401)
+            throw e;
         } catch (RuntimeException e) {
             return Result.error(e.getMessage());
         }

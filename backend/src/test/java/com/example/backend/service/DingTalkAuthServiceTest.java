@@ -14,6 +14,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -105,9 +106,6 @@ class DingTalkAuthServiceTest {
 
     @Test
     void bind_success_whenNoConflict() {
-        when(dingTalkClient.getUserIdByAuthCode("bind-code")).thenReturn("dt-new");
-        when(userMapper.findByDingtalkUserid("dt-new")).thenReturn(null);
-
         CustomUserDetails principal = new CustomUserDetails(
                 20L, "carol", "encoded", true,
                 List.of(new SimpleGrantedAuthority("user:list")));
@@ -115,6 +113,9 @@ class DingTalkAuthServiceTest {
         when(authentication.getPrincipal()).thenReturn(principal);
         when(authenticationManager.authenticate(any(UsernamePasswordAuthenticationToken.class)))
                 .thenReturn(authentication);
+
+        when(dingTalkClient.getUserIdByAuthCode("bind-code")).thenReturn("dt-new");
+        when(userMapper.findByDingtalkUserid("dt-new")).thenReturn(null);
 
         User carol = activeUser(20L, "carol");
         when(userMapper.findById(20L)).thenReturn(carol);
@@ -127,6 +128,17 @@ class DingTalkAuthServiceTest {
 
         assertEquals("bound-jwt", actual.getToken());
         verify(userMapper).bindDingtalk(20L, "dt-new");
+    }
+
+    @Test
+    void bind_wrongPassword_doesNotConsumeAuthCode() {
+        when(authenticationManager.authenticate(any(UsernamePasswordAuthenticationToken.class)))
+                .thenThrow(new BadCredentialsException("Bad credentials"));
+
+        assertThrows(BadCredentialsException.class,
+                () -> dingTalkAuthService.bind("bind-code", "carol", "wrong"));
+        verify(dingTalkClient, never()).getUserIdByAuthCode(any());
+        verify(userMapper, never()).bindDingtalk(any(), any());
     }
 
     @Test

@@ -1,5 +1,6 @@
 package com.example.backend.controller;
 
+import com.example.backend.common.GlobalExceptionHandler;
 import com.example.backend.config.SecurityConfig;
 import com.example.backend.dto.DingTalkClientConfigResponse;
 import com.example.backend.dto.LoginResponse;
@@ -18,6 +19,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -30,7 +32,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(controllers = DingTalkAuthController.class)
-@Import(SecurityConfig.class)
+@Import({SecurityConfig.class, GlobalExceptionHandler.class})
 class DingTalkAuthControllerTest {
 
     @Autowired
@@ -130,6 +132,19 @@ class DingTalkAuthControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(200))
                 .andExpect(jsonPath("$.data.token").value("t"));
+    }
+
+    @Test
+    void bind_wrongPassword_returns401LikeLogin() throws Exception {
+        when(dingTalkAuthService.bind("c", "u", "wrong"))
+                .thenThrow(new BadCredentialsException("Bad credentials"));
+
+        mockMvc.perform(post("/api/auth/dingtalk/bind")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"authCode\":\"c\",\"username\":\"u\",\"password\":\"wrong\"}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value(401))
+                .andExpect(jsonPath("$.message").value("用户名或密码错误"));
     }
 
     @Test

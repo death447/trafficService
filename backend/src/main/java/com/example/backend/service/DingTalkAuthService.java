@@ -73,11 +73,12 @@ public class DingTalkAuthService {
 
     public LoginResponse bind(String authCode, String username, String password) {
         ensureEnabled();
-        String userid = dingTalkClient.getUserIdByAuthCode(authCode);
-
+        // Validate password before consuming the one-time authCode
         Authentication authentication = authenticationManager.authenticate(
                 new UsernamePasswordAuthenticationToken(username, password));
         CustomUserDetails principal = (CustomUserDetails) authentication.getPrincipal();
+
+        String userid = dingTalkClient.getUserIdByAuthCode(authCode);
 
         User bound = userMapper.findByDingtalkUserid(userid);
         if (bound != null && !bound.getId().equals(principal.getId())) {
