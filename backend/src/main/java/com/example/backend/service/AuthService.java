@@ -89,6 +89,7 @@ public class AuthService {
                 .email(user.getEmail())
                 .permissions(permissions)
                 .roles(roles)
+                .dingtalkBound(user.getDingtalkUserid() != null && !user.getDingtalkUserid().isBlank())
                 .build();
     }
 }

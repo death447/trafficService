@@ -19,6 +19,8 @@ public class User {
     private Integer status;
     private LocalDateTime createTime;
     private LocalDateTime updateTime;
+    private String dingtalkUserid;
+    private LocalDateTime dingtalkBoundAt;
 
     // 非数据库字段，用于存储用户角色
     private List<Role> roles;

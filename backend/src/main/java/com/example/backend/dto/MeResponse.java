@@ -15,4 +15,5 @@ public class MeResponse {
     private String email;
     private List<String> permissions;
     private List<String> roles;
+    private Boolean dingtalkBound;
 }

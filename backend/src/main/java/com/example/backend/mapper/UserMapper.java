@@ -13,6 +13,9 @@ public interface UserMapper {
     @Select("SELECT * FROM user WHERE username = #{username}")
     User findByUsername(String username);
 
+    @Select("SELECT * FROM user WHERE dingtalk_userid = #{dingtalkUserid}")
+    User findByDingtalkUserid(String dingtalkUserid);
+
     @Select("SELECT * FROM user")
     List<User> findAll();
 
@@ -50,6 +53,12 @@ public interface UserMapper {
 
     @Update("UPDATE user SET username = #{username}, email = #{email}, password = #{password}, phone = #{phone}, real_name = #{realName}, status = #{status} WHERE id = #{id}")
     int update(User user);
+
+    @Update("UPDATE user SET dingtalk_userid = #{dingtalkUserid}, dingtalk_bound_at = NOW() WHERE id = #{userId}")
+    int bindDingtalk(@Param("userId") Long userId, @Param("dingtalkUserid") String dingtalkUserid);
+
+    @Update("UPDATE user SET dingtalk_userid = NULL, dingtalk_bound_at = NULL WHERE id = #{userId}")
+    int clearDingtalkBind(Long userId);
 
     @Delete("DELETE FROM user WHERE id = #{id}")
     int deleteById(Long id);
