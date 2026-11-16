@@ -68,7 +68,9 @@ export function request(options = {}) {
             if (showError) {
               uni.showToast({ title: body.message || '请求失败', icon: 'none' })
             }
-            reject(new Error(body.message || '请求失败'))
+            const err = new Error(body.message || '请求失败')
+            err.code = body.code
+            reject(err)
             return
           }
           resolve(body)

@@ -8,6 +8,12 @@
       }
     },
     {
+      "path": "pages/login/bind",
+      "style": {
+        "navigationBarTitleText": "绑定系统账号"
+      }
+    },
+    {
       "path": "pages/workbench/index",
       "style": {
         "navigationBarTitleText": "工作台",
@@ -66,6 +72,12 @@
       "path": "pages/task/park",
       "style": {
         "navigationBarTitleText": "入库登记"
+      }
+    },
+    {
+      "path": "pages/task/detain-detail",
+      "style": {
+        "navigationBarTitleText": "入库明细"
       }
     },
     {
