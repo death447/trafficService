@@ -136,6 +136,20 @@ Authorization: Bearer <token>
 
 权限基于 RBAC：用户可拥有多个角色，角色关联权限（模块/按钮/API）。JWT 登录时加载当前权限列表；**修改角色或权限后需重新登录** 才能刷新 token 中的权限。
 
+## 钉钉 H5 微应用（移动端）
+
+`mobile-rescuer` 可挂到钉钉工作台（企业自建 H5 微应用）。后端通过环境变量启用：
+
+```bash
+DINGTALK_ENABLED=true
+DINGTALK_CORP_ID=
+DINGTALK_APP_KEY=
+DINGTALK_APP_SECRET=
+DINGTALK_AGENT_ID=
+```
+
+免登优先、首次账号绑定；钉钉内定位/扫码/拍照走 JSAPI。首页需 HTTPS，并配置可信域名与 JSAPI 权限。详情见 [mobile-rescuer/README.md](./mobile-rescuer/README.md) 的「钉钉 H5 微应用」一节。
+
 ## 操作日志
 
 所有写操作（POST/PUT/DELETE/PATCH）都会写入 `sys_oper_log`，记录操作人、来源（PC/移动端）、入参、响应体、结果、耗时与 IP；密码、token 等字段自动脱敏。
