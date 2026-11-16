@@ -27,12 +27,15 @@ CREATE TABLE `user` (
   `phone` VARCHAR(20) DEFAULT NULL COMMENT '手机号',
   `real_name` VARCHAR(50) DEFAULT NULL COMMENT '真实姓名',
   `status` TINYINT DEFAULT 1 COMMENT '状态：1-启用，0-停用',
+  `dingtalk_userid` VARCHAR(64) DEFAULT NULL COMMENT '钉钉 userid',
+  `dingtalk_bound_at` DATETIME DEFAULT NULL COMMENT '钉钉绑定时间',
   `create_time` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   `update_time` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_username` (`username`),
   UNIQUE KEY `uk_email` (`email`),
-  UNIQUE KEY `uk_phone` (`phone`)
+  UNIQUE KEY `uk_phone` (`phone`),
+  UNIQUE KEY `uk_dingtalk_userid` (`dingtalk_userid`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='用户表';
 
 CREATE TABLE `role` (
