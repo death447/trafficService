@@ -1,8 +1,11 @@
+import { isDingTalk } from './dingtalk/env.js'
+import { dingTalkScanQrCode } from './dingtalk/jsapi.js'
+
 /**
- * Cross-platform QR scan. H5: camera page (html5-qrcode). Native: uni.scanCode.
- * @returns {Promise<string>} decoded text
+ * Legacy H5 camera page / native uni.scanCode.
+ * @returns {Promise<string>}
  */
-export function scanQrCode() {
+function scanQrCodeLegacy() {
   return new Promise((resolve, reject) => {
     // #ifdef H5
     uni.navigateTo({
@@ -32,4 +35,17 @@ export function scanQrCode() {
     })
     // #endif
   })
+}
+
+/**
+ * Cross-platform QR scan.
+ * DingTalk: biz.util.scan (fallback to legacy on failure).
+ * H5: camera page (html5-qrcode). Native: uni.scanCode.
+ * @returns {Promise<string>} decoded text
+ */
+export function scanQrCode() {
+  if (isDingTalk()) {
+    return dingTalkScanQrCode().catch(() => scanQrCodeLegacy())
+  }
+  return scanQrCodeLegacy()
 }

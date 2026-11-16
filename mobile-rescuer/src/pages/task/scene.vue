@@ -61,6 +61,7 @@ import { getTask, saveScene, listMedia, uploadMedia, deleteMedia } from '../../a
 import { listEnabledVehicleTypes } from '../../api/vehicleType'
 import { mediaUrl } from '../../utils/request'
 import { requirePageAccess } from '../../utils/guard.js'
+import { chooseImage } from '../../utils/chooseImage.js'
 
 const id = ref(null)
 const vehicles = ref([])
@@ -150,28 +151,28 @@ async function onSave() {
   } catch (_) {}
 }
 
-function onPick(vehicle) {
+async function onPick(vehicle) {
   if (vehicle.uploading) return
-  uni.chooseImage({
-    count: 1,
-    sizeType: ['compressed'],
-    sourceType: ['camera', 'album'],
-    success: async (res) => {
-      const path = res.tempFilePaths?.[0]
-      if (!path) return
-      vehicle.uploading = true
-      try {
-        await uploadMedia(id.value, path, 'DAMAGE', vehicle.accidentVehicleId)
-        uni.showToast({ title: '上传成功', icon: 'success' })
-        await reloadMedias()
-      } catch (e) {
-        // 上传失败必须提示：静默失败会让这张照片永远不出现，看起来像丢图
-        uni.showToast({ title: e?.message || '照片上传失败', icon: 'none', duration: 2500 })
-      } finally {
-        vehicle.uploading = false
-      }
+  try {
+    const paths = await chooseImage({
+      count: 1,
+      sizeType: ['compressed'],
+      sourceType: ['camera', 'album']
+    })
+    const path = paths?.[0]
+    if (!path) return
+    vehicle.uploading = true
+    try {
+      await uploadMedia(id.value, path, 'DAMAGE', vehicle.accidentVehicleId)
+      uni.showToast({ title: '上传成功', icon: 'success' })
+      await reloadMedias()
+    } catch (e) {
+      // 上传失败必须提示：静默失败会让这张照片永远不出现，看起来像丢图
+      uni.showToast({ title: e?.message || '照片上传失败', icon: 'none', duration: 2500 })
+    } finally {
+      vehicle.uploading = false
     }
-  })
+  } catch (_) {}
 }
 
 async function reloadMedias() {

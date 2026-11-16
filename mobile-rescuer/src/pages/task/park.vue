@@ -274,6 +274,7 @@ import {
 import { getMe } from '../../api/auth'
 import { mediaUrl } from '../../utils/request'
 import { requirePageAccess } from '../../utils/guard.js'
+import { chooseImage } from '../../utils/chooseImage.js'
 
 const reasons = [
   { label: '事故', value: 'ACCIDENT' },
@@ -550,23 +551,23 @@ function onAreaChange(e) {
   form.parkingAreaId = area ? String(area.id) : ''
 }
 
-function pickScenePhoto() {
-  uni.chooseImage({
-    count: 1,
-    sizeType: ['compressed'],
-    sourceType: ['camera', 'album'],
-    success: async (res) => {
-      const path = res.tempFilePaths?.[0]
-      if (!path) return
-      try {
-        await uploadMedia(id.value, path, 'DAMAGE', currentAccidentVehicleId())
-        uni.showToast({ title: '上传成功', icon: 'success' })
-        await loadDamage()
-      } catch (e) {
-        uni.showToast({ title: e?.message || '照片上传失败', icon: 'none', duration: 2500 })
-      }
+async function pickScenePhoto() {
+  try {
+    const paths = await chooseImage({
+      count: 1,
+      sizeType: ['compressed'],
+      sourceType: ['camera', 'album']
+    })
+    const path = paths?.[0]
+    if (!path) return
+    try {
+      await uploadMedia(id.value, path, 'DAMAGE', currentAccidentVehicleId())
+      uni.showToast({ title: '上传成功', icon: 'success' })
+      await loadDamage()
+    } catch (e) {
+      uni.showToast({ title: e?.message || '照片上传失败', icon: 'none', duration: 2500 })
     }
-  })
+  } catch (_) {}
 }
 
 /** 入库登记对应的事故车 id；多车工单按当前车牌匹配，匹配不到则不关联。 */
@@ -578,17 +579,17 @@ function currentAccidentVehicleId() {
   return accidentVehicles.value.length === 1 ? accidentVehicles.value[0].id : null
 }
 
-function pickParkPhoto() {
-  uni.chooseImage({
-    count: 1,
-    sizeType: ['compressed'],
-    sourceType: ['camera', 'album'],
-    success: (res) => {
-      const path = res.tempFilePaths?.[0]
-      if (!path) return
-      parkPhotos.value = [...parkPhotos.value, path]
-    }
-  })
+async function pickParkPhoto() {
+  try {
+    const paths = await chooseImage({
+      count: 1,
+      sizeType: ['compressed'],
+      sourceType: ['camera', 'album']
+    })
+    const path = paths?.[0]
+    if (!path) return
+    parkPhotos.value = [...parkPhotos.value, path]
+  } catch (_) {}
 }
 
 function previewLocal(list, index) {

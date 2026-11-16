@@ -1,4 +1,5 @@
 import { getBoundVehicle, reportLocation } from '../api/rescuer'
+import { getLocation } from './dingtalk/jsapi.js'
 import { shouldStartGps } from './workspace.js'
 
 const INTERVAL_MS = 30000
@@ -19,43 +20,12 @@ function logFail(msg, detail) {
   console.warn('[locationReporter]', msg, detail || '')
 }
 
-function isH5() {
-  return typeof window !== 'undefined' && typeof document !== 'undefined'
-}
-
 /**
- * H5 must not call uni.getLocation: without manifest map key it falls back to
- * IP locate, waits on Google/DCloud, then the runtime toasts「链接服务器超时」.
- * Native App still uses uni.getLocation.
+ * DingTalk → device.geolocation.get; H5 → browser geolocation;
+ * Native → uni.getLocation. See utils/dingtalk/jsapi.js getLocation.
  */
 function getLocationOnce() {
-  if (isH5()) {
-    if (!navigator.geolocation) {
-      return Promise.reject(new Error('h5-no-geolocation'))
-    }
-    return new Promise((resolve, reject) => {
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          resolve({
-            longitude: pos.coords.longitude,
-            latitude: pos.coords.latitude,
-            accuracy: pos.coords.accuracy
-          })
-        },
-        (err) => reject(err),
-        { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 }
-      )
-    })
-  }
-  return new Promise((resolve, reject) => {
-    uni.getLocation({
-      type: 'gcj02',
-      isHighAccuracy: true,
-      highAccuracyExpireTime: 5000,
-      success: (res) => resolve(res),
-      fail: (err) => reject(err)
-    })
-  })
+  return getLocation()
 }
 
 async function tick() {
