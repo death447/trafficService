@@ -1,164 +1,127 @@
-# 钉钉派单互动卡片设计
+# 钉钉派单工作通知设计
 
 日期：2026-11-26  
-状态：已确认（用户批准）
+状态：已确认（用户批准；由互动卡片改为工作通知，不创建卡片模板）
 
 ## 背景
 
-调度员派车后，施救员只能在救援工作台里看到新任务。系统已有钉钉企业内部应用：免登、账号绑定（`user.dingtalk_userid`）和 JSAPI。还没有把派单送到施救员钉钉里，也不能在钉钉里接单。
+调度员派车后，施救员只能在救援工作台里看到新任务。系统已有钉钉企业内部应用：免登、账号绑定（`user.dingtalk_userid`）、JSAPI 签名和 `agentId`。还没有把派单送到施救员钉钉里，也不能在钉钉里接单。
+
+互动卡片能原地更新按钮，但必须先在钉钉卡片平台创建并发布模板。本方案改为企业工作通知，不创建卡片模板。
 
 ## 目标
 
-调度员派车成功后，给该救援车绑定的施救员发一张钉钉机器人单聊互动卡片。施救员点「接单」后，这条派车记录立即变为已接单，不必打开工作台。
+调度员派车成功后，给该救援车绑定的施救员发一条钉钉工作通知。通知上有一个「接单」按钮。施救员点按钮后打开结果页，页面自动完成接单，派车记录变为已接单，不必打开救援工作台，也不必再点一次确认。
 
 ## 非目标
 
-- 改派不发卡片，也不更新已发出的卡片。
-- 卡片上没有退单按钮。
-- 不发群卡片、工作通知文本或钉钉待办。
-- 不使用 Stream 回调。
-- 不改移动端页面，不在卡片里打开 H5。
-- 不由代码创建卡片模板。模板在钉钉卡片平台手工搭建并发布。
+- 不创建钉钉卡片模板，不注册卡片回调，不使用机器人单聊互动卡片。
+- 改派不发通知。
+- 通知上没有退单按钮。
+- 不发群消息或钉钉待办。
+- 不改移动端现有页面。结果页由后端单独返回。
+- 不在结果页提供工作台入口。
 
 ## 关键决策
 
 | 决策点 | 结论 | 理由 |
 |---|---|---|
 | 触发 | 只在派车成功时 | 用户确认改派不通知 |
-| 投放场域 | 企业内部应用机器人单聊 `IM_ROBOT` | 卡片按钮才能回传并直接接单 |
-| 接单 | 回调里调用现有 `DispatchOrderService.accept` | 与工作台接单同一套状态规则 |
-| 失败 | 发卡或回调登记失败不影响派车 | 用户确认派单仍成功 |
-| 回调接入 | HTTP，公网 HTTPS | 与现有 Spring Boot 服务一致；回调须在 2 秒内返回 |
+| 消息形态 | 工作通知 `action_card` | 不需要卡片模板；按钮可以带链接 |
+| 接单时机 | 结果页拿到钉钉身份后自动调用现有 `accept` | 点通知按钮就是一次操作；GET 本身不接单，避免钉钉预取链接误接单 |
+| 身份 | 用免登 `authCode` 核对点击人是被派施救员 | 只靠链接签名时，转发链接也能接单 |
+| 失败 | 发通知失败不影响派车 | 用户确认派单仍成功 |
 
-## 何时发卡
+## 何时发通知
 
-`DispatchOrderService.assign` 成功提交事务之后，为本次新插入的每条派车记录各发一张卡片。新建工单时如果同时选了救援车，会走同一套派车，因此也会发卡。
+`DispatchOrderService.assign` 成功提交事务之后，为本次新插入的每条派车记录各发一条通知。新建工单时如果同时选了救援车，会走同一套派车，因此也会发通知。
 
-以下情况不发卡，派车结果保持成功，并记录日志：
+以下情况不发通知，派车结果保持成功，并记录日志：
 
 - `app.dingtalk.enabled` 为 false。
-- 缺少企业 corpId、卡片模板 ID、机器人编码、回调 route key、回调 secret 或回调 URL。
+- 缺少 `corp-id`、`agent-id`、`app-key`、`app-secret` 或结果页公网根地址。
 - 施救员没有绑定钉钉 userid。
-- 调用钉钉创建并投放卡片失败，或应用启动时注册回调地址失败。
+- 调用钉钉工作通知接口失败。
 
-改派（`AccidentVehicleClaimService.reassign`）不发卡。
+改派（`AccidentVehicleClaimService.reassign`）不发通知。
 
-## 卡片内容
+## 通知内容
 
-模板变量全部为字符串：
+接口：`POST https://oapi.dingtalk.com/topapi/message/corpconversation/asyncsend_v2?access_token=...`
 
-| 变量 | 待接单 | 接单成功 | 不能接单 |
-|---|---|---|---|
-| `orderNo` | 工单号 | 不变 | 不变 |
-| `accidentAddress` | 事故地点，空则显示「未填写地点」 | 不变 | 不变 |
-| `vehiclePlate` | 救援车牌，空则显示「未知车牌」 | 不变 | 不变 |
-| `status` | `pending` | `accepted` | `unavailable` |
-| `statusText` | `待接单` | `已接单` | 见下方文案 |
+访问凭证复用现有 `DingTalkClient.getAccessToken()`。`agent_id` 使用已配置的 `app.dingtalk.agent-id`。`userid_list` 是该施救员的钉钉 userid。
 
-模板约定：
+消息类型为 `action_card`，一个按钮：
 
-- `status=pending` 时显示「接单」按钮。按钮点击类型为回传请求，回传参数 `action=accept`。
-- `status` 为 `accepted` 或 `unavailable` 时隐藏「接单」按钮，展示 `statusText`。
-- 可选展示点击人私有变量 `tip`。没有该变量时，拒绝他人点击只表现为卡片不变化。
+- 标题：`新的救援派单`
+- 正文包含工单号、事故地点、救援车牌。地点为空时写「未填写地点」，车牌为空时写「未知车牌」。
+- 按钮文字：`接单`
+- 按钮链接：`{accept-base-url}/api/dingtalk/dispatch/accept?token={token}`
 
-## 投放
+`accept-base-url` 是公网 HTTPS 根地址，不含末尾斜杠。
 
-派车插入成功后，在同一事务内生成 `outTrackId`，格式为 `dispatch-` 加 UUID，写入 `dispatch_vehicle_assignment.dingtalk_out_track_id`。事务提交后再调用钉钉。
+## 接单链接
 
-接口：`POST https://api.dingtalk.com/v1.0/card/instances/createAndDeliver`
+token 不落库。格式为 `base64url(payload).base64url(hmac)`。
 
-- 访问凭证复用现有 `DingTalkClient.getAccessToken()`，放在请求头 `x-acs-dingtalk-access-token`。
-- `cardTemplateId` 来自配置。
-- `outTrackId` 使用上面写入的值。
-- `callbackType` 为 `HTTP`，`callbackRouteKey` 来自配置。
-- `openSpaceId` 为 `dtv1.card//IM_ROBOT.{dingtalkUserid}`。
-- `imRobotOpenDeliverModel.spaceType` 为 `IM_ROBOT`，`robotCode` 来自配置。
-- `userIdType` 为 `1`（userid）。
-- `cardData.cardParamMap` 使用待接单变量。
+- payload 是 JSON：`assignmentId`、过期时间 `exp`（签发后 7 天，Unix 秒）。
+- HMAC-SHA256 的密钥是 `app.dingtalk.app-secret`，消息是 payload 的 base64url 原文。
+- 签名不匹配、payload 无法解析或已过期：结果页显示「链接已失效」，不接单。
 
-发卡在事务提交之后执行。钉钉调用抛出的任何异常都只记日志，不回滚派车。一次派多辆车时，每条成功的派车记录各发一张。
+不新增数据库字段。派车记录仍用现有主键。
 
-## 回调
+## 结果页
 
-`POST /api/dingtalk/card/callback` 对匿名请求开放，不走 JWT。
+`GET /api/dingtalk/dispatch/accept?token=...` 对匿名请求开放。它只返回 HTML，不修改派单。页面在钉钉内自动完成接单，用户不用再点按钮。
 
-### 签名
+页面逻辑：
 
-使用注册回调时的 `apiSecret` 校验请求头：
+1. 没有 `dd` 或无法完成钉钉 JSAPI 鉴权时，显示「请在钉钉内打开」，不接单。
+2. 调用现有 `GET /api/auth/dingtalk/jsapi-config`，用当前页完整 URL 完成 `dd.config`。
+3. `dd.runtime.permission.requestAuthCode` 取得 `authCode`。
+4. `POST /api/dingtalk/dispatch/accept`，body 为 `{ "token", "authCode" }`。
+5. 按响应文案显示结果。
 
-- `x-ddpaas-signature-timestamp`
-- `x-ddpaas-signature`
+`POST /api/dingtalk/dispatch/accept` 同样对匿名请求开放。处理顺序：
 
-签名算法为 HmacSHA256：密钥是 `apiSecret`，消息是时间戳的十进制字符串，结果做 Base64。时间戳与服务器时间相差超过 1 小时，或签名缺失、不匹配，返回 HTTP 401，不改派单，不返回卡片数据。
+1. 校验 token。无效或过期时返回「链接已失效」，不接单。
+2. 用现有 `DingTalkClient.getUserIdByAuthCode` 换取点击人的钉钉 userid。
+3. userid 必须等于该派车记录施救员的 `user.dingtalk_userid`。不是则返回「仅被派施救员可接单」，不改状态。
+4. 状态为 `DISPATCHED` 时调用现有 `DispatchOrderService.accept(orderId, rescuerId)`，返回「已接单」。
+5. 状态已是 `ACCEPTED` 且点击人是该施救员时，不重复接单，仍返回「已接单」。
+6. 其他状态返回「当前不能接单」，不改状态。
+7. `accept` 抛出的业务异常按「当前不能接单」返回。未预期异常记日志，也返回「当前不能接单」，不把派车改成失败以外的新状态。
 
-回调里的 `corpId` 必须等于已配置的 `app.dingtalk.corp-id`。不一致时按签名失败处理，返回 HTTP 401。
-
-### 接单
-
-签名和企业 ID 通过后，只有 `type=actionCallback` 才继续处理。其他类型返回 HTTP 200，响应体不包含 `cardData` 或 `userPrivateData`，派单和卡片都不变。
-
-接单回调还要解析 `content`，且 `cardPrivateData.params.action=accept`。用 `outTrackId` 查找派车记录。
-
-点击人的钉钉 userid 必须等于该派车记录施救员的 `user.dingtalk_userid`。
-
-| 情况 | 派单 | 卡片响应 |
-|---|---|---|
-| 记录存在，点击人是该施救员，状态为 `DISPATCHED` | 调用现有 `accept(orderId, rescuerId)` | HTTP 200，`status=accepted`，`statusText=已接单` |
-| 记录存在，点击人是该施救员，状态已是 `ACCEPTED` | 不重复接单 | HTTP 200，`status=accepted`，`statusText=已接单` |
-| 记录存在，点击人是该施救员，状态不是 `DISPATCHED` 或 `ACCEPTED` | 不改状态 | HTTP 200，`status=unavailable`，`statusText=当前不能接单` |
-| 点击人不是该施救员 | 不改状态 | HTTP 200，公共卡片数据不变；`userPrivateData.cardParamMap.tip=仅被派施救员可接单` |
-| 找不到派车记录，或 action 不是 `accept` | 不改状态 | HTTP 200，`status=unavailable`，`statusText=卡片已失效` |
-| `type` 不是 `actionCallback` | 不改状态 | HTTP 200，不返回卡片数据 |
-
-成功和失效响应都带 `cardUpdateOptions.updateCardDataByKey=true`。他人点击只带 `updatePrivateDataByKey=true`，不改公共 `status`。回调处理中不调用钉钉的卡片更新接口。
-
-`accept` 抛出的业务异常按「当前不能接单」返回。其他未预期异常记日志，返回 HTTP 200 和 `status=unavailable`、`statusText=当前不能接单`，避免钉钉因 5xx 反复重试把一次接单打乱。
-
-## 数据
-
-新增迁移，不改已有库的破坏性结构：
-
-```sql
-ALTER TABLE dispatch_vehicle_assignment
-  ADD COLUMN dingtalk_out_track_id VARCHAR(64) DEFAULT NULL COMMENT '钉钉互动卡片 outTrackId',
-  ADD UNIQUE KEY uk_dingtalk_out_track_id (dingtalk_out_track_id);
-```
-
-`DispatchVehicleAssignment` 增加该字段。插入语句和全行更新语句都带上它，避免后续 `update` 把已写入的值清掉。按 `dingtalk_out_track_id` 查询派车记录。
+POST 响应是 JSON：`{ "message": "已接单" }`，HTTP 200。链接无效也用 HTTP 200 和对应文案，避免结果页把业务拒绝显示成网络错误。`authCode` 为空时返回「请在钉钉内打开」。
 
 ## 配置
 
-沿用 `app.dingtalk`：
+沿用 `app.dingtalk`，新增结果页根地址：
 
 | 配置 | 作用 |
 |---|---|
-| `enabled` | 为 false 时不注册回调、不发卡 |
-| `corp-id` | 校验回调来源企业 |
-| `app-key` / `app-secret` | 获取 access token |
-| `card-template-id` | 已发布的卡片模板 ID |
-| `robot-code` | 机器人编码；留空时使用 `app-key` |
-| `callback-route-key` | 回调路由键 |
-| `callback-url` | 公网 HTTPS 回调地址，指向 `/api/dingtalk/card/callback` |
-| `callback-secret` | 回调 `apiSecret` |
+| `enabled` | 为 false 时不发通知 |
+| `corp-id` | 结果页 JSAPI 鉴权 |
+| `agent-id` | 工作通知的应用标识 |
+| `app-key` / `app-secret` | access token，以及接单链接签名 |
+| `accept-base-url` | 公网 HTTPS 根地址，用于拼接按钮链接 |
 
-应用启动且钉钉启用、上述卡片配置齐全时，调用 `POST https://api.dingtalk.com/v1.0/card/callbacks/register`，`forceUpdate=true`。注册失败只记日志，不阻止应用启动。
+不新增卡片模板 ID、机器人编码、回调地址或回调密钥。
 
 ## 钉钉侧准备
 
-开放平台需要：
-
-- 已发布的互动卡片模板，变量和按钮符合上文约定。
-- 企业内部应用机器人。企业内部机器人的 `robotCode` 使用应用的 AppKey，除非开放平台给出单独编码。
-- 应用权限「互动卡片实例写权限」。
-- 服务器能访问 `api.dingtalk.com`，并且 `callback-url` 能从钉钉公网访问。
+- 使用现有企业内部应用，确认已开通工作通知。
+- `accept-base-url` 的域名加入应用的 JSAPI 可信域名。否则结果页拿不到 `authCode`，不能接单。
+- 服务器能访问 `oapi.dingtalk.com`。
 
 ## 测试
 
-- 派车事务提交后，对已绑定施救员调用发卡；钉钉关闭、未绑定或发卡异常时派车仍成功。
-- 一次派两辆车，提交后发两张卡片；中途派车失败导致事务回滚时，一张都不发。
-- 改派不发卡。
-- 签名错误、过期时间戳、企业 ID 不匹配返回 401，不调用接单。
-- 被派施救员在 `DISPATCHED` 时点击，派车变为 `ACCEPTED`，响应为已接单。
-- 同一施救员在已接单后再次点击，状态不变，响应仍为已接单。
-- 其他钉钉用户点击不改变派车状态。
-- 派车已退单、中止或完成时点击，状态不变，响应为当前不能接单。
+- 派车事务提交后，对已绑定施救员发送工作通知；钉钉关闭、未绑定或发送异常时派车仍成功。
+- 一次派两辆车，提交后发两条通知；中途派车失败导致事务回滚时，一条都不发。
+- 改派不发通知。
+- GET 结果页不修改派车状态。
+- token 被篡改或过期时不接单。
+- POST 时 `authCode` 对应被派施救员且状态为 `DISPATCHED`，派车变为 `ACCEPTED`，文案为「已接单」。
+- 同一施救员在已接单后再次 POST，状态不变，文案仍为「已接单」。
+- 其他钉钉用户的 `authCode` 不改变派车状态。
+- 派车已退单、中止或完成时，状态不变，文案为「当前不能接单」。
