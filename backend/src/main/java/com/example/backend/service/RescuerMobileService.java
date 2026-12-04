@@ -4,6 +4,7 @@ import com.example.backend.common.PageParams;
 import com.example.backend.dto.AssignedVehicleSnapshot;
 import com.example.backend.dto.BindVehicleRequest;
 import com.example.backend.dto.DetainInRequest;
+import com.example.backend.dto.DetainUpdateRequest;
 import com.example.backend.dto.LocationReportRequest;
 import com.example.backend.dto.LocationReportResponse;
 import com.example.backend.dto.ParkRequest;
@@ -11,6 +12,7 @@ import com.example.backend.dto.RescuerProfileUpdateRequest;
 import com.example.backend.dto.RescuerTaskDetail;
 import com.example.backend.dto.SceneRequest;
 import com.example.backend.dto.SceneVehicleItem;
+import com.example.backend.dto.SceneVehicleVO;
 import com.example.backend.entity.DetainMedia;
 import com.example.backend.entity.DetainedVehicle;
 import com.example.backend.entity.DispatchAccidentVehicle;
@@ -34,6 +36,7 @@ import com.example.backend.mapper.DispatchSceneVehicleMapper;
 import com.example.backend.mapper.DispatchVehicleAssignmentMapper;
 import com.example.backend.mapper.RescueVehicleMapper;
 import com.example.backend.mapper.UserMapper;
+import com.example.backend.support.AssignmentSelector;
 import com.example.backend.support.EntryNoGenerator;
 import com.example.backend.support.SceneVehicleAssembler;
 import com.example.backend.util.PlateNos;
@@ -45,6 +48,8 @@ import org.springframework.web.multipart.MultipartFile;
 import java.io.IOException;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -112,6 +117,9 @@ public class RescuerMobileService {
     @Autowired
     private AccidentVehicleClaimService claimService;
 
+    @Autowired
+    private DispatchOrderService dispatchOrderService;
+
     public List<DispatchOrder> listTasks(Long userId, String tab) {
         Set<String> statuses;
         if ("todo".equals(tab)) {
@@ -119,22 +127,31 @@ public class RescuerMobileService {
         } else if ("done".equals(tab)) {
             statuses = Set.of("COMPLETED");
         } else if ("aborted".equals(tab)) {
-            statuses = Set.of("ABORTED", "REJECTED");
+            statuses = Set.of("ABORTED", "REJECTED", DispatchOrderService.ASSIGNMENT_CLOSED);
         } else {
             throw new RuntimeException("无效的任务分类");
         }
-        return assignmentMapper.findByRescuerId(userId).stream()
-                .filter(a -> statuses.contains(a.getStatus()))
-                .map(a -> {
-                    DispatchOrder order = dispatchOrderMapper.findById(a.getDispatchOrderId());
-                    if (order == null) {
-                        return null;
-                    }
-                    projectAssignmentOntoOrder(order, a);
-                    return order;
-                })
-                .filter(o -> o != null)
-                .collect(Collectors.toList());
+        Map<Long, List<DispatchVehicleAssignment>> byOrder = new LinkedHashMap<>();
+        for (DispatchVehicleAssignment assignment : assignmentMapper.findByRescuerId(userId)) {
+            if (assignment == null || assignment.getDispatchOrderId() == null) {
+                continue;
+            }
+            byOrder.computeIfAbsent(assignment.getDispatchOrderId(), id -> new ArrayList<>()).add(assignment);
+        }
+        List<DispatchOrder> result = new ArrayList<>();
+        for (List<DispatchVehicleAssignment> rows : byOrder.values()) {
+            DispatchVehicleAssignment chosen = AssignmentSelector.current(rows);
+            if (chosen == null || !statuses.contains(chosen.getStatus())) {
+                continue;
+            }
+            DispatchOrder order = dispatchOrderMapper.findById(chosen.getDispatchOrderId());
+            if (order == null) {
+                continue;
+            }
+            projectAssignmentOntoOrder(order, chosen);
+            result.add(order);
+        }
+        return result;
     }
 
     public RescuerTaskDetail getTask(Long userId, Long orderId) {
@@ -149,15 +166,16 @@ public class RescuerMobileService {
         claimService.decorate(orderId, order.getAccidentVehicles());
         RescuerTaskDetail detail = new RescuerTaskDetail();
         detail.setOrder(order);
-        DispatchFieldRecord fr = fieldRecordMapper.findByAssignmentId(assignment.getId());
-        if (fr == null) {
-            fr = fieldRecordMapper.findByOrderId(orderId);
-        }
-        detail.setFieldRecord(fr);
+        detail.setFieldRecord(fieldRecordForAssignment(orderId, assignment.getId()));
         detail.setEvaluation(evaluationMapper.findByOrderId(orderId));
         detail.setAssignmentId(assignment.getId());
-        detail.setSceneVehicles(sceneVehicleAssembler.assemble(orderId));
-        detail.setDetains(detainedVehicleService.listByOrderId(orderId));
+        detail.setAssignmentStatus(assignment.getStatus());
+        detail.setAssignmentEndReason(assignment.getEndReason());
+        detail.setAssignmentNoWork(DispatchOrderService.ASSIGNMENT_CLOSED.equals(assignment.getStatus())
+                || (assignment.getEndReason() != null && assignment.getEndReason().contains("无作业")));
+        detail.setSceneVehicles(sceneForAssignment(orderId, assignment.getId(), sceneVehicleAssembler.assemble(orderId)));
+        detail.setDetains(detainsForAssignment(orderId, assignment.getId(), accidentVehicles,
+                detainedVehicleService.listByOrderId(orderId)));
         RescueVehicle vehicle = rescueVehicleMapper.findById(assignment.getVehicleId());
         if (vehicle != null) {
             AssignedVehicleSnapshot snap = new AssignedVehicleSnapshot();
@@ -169,6 +187,15 @@ public class RescuerMobileService {
             detail.setAssignedVehicle(snap);
         }
         return detail;
+    }
+
+    @Transactional
+    public DispatchAccidentVehicle appendAccidentVehicle(Long userId, Long orderId, DispatchAccidentVehicle input) {
+        DispatchVehicleAssignment assignment = requireAssignment(orderId, userId);
+        if (!"DISPATCHED".equals(assignment.getStatus()) && !"ACCEPTED".equals(assignment.getStatus())) {
+            throw new RuntimeException("当前派车状态不可补录事故车");
+        }
+        return dispatchOrderService.appendAccidentVehicle(orderId, input);
     }
 
     @Transactional
@@ -226,7 +253,7 @@ public class RescuerMobileService {
     private void validateSceneVehicles(Long orderId, List<SceneVehicleItem> items, Long assignmentId) {
         List<DispatchAccidentVehicle> vehicles = accidentVehicleMapper.findByOrderId(orderId);
         if (vehicles == null || vehicles.isEmpty()) {
-            return;
+            throw new RuntimeException("请先补录事故车牌并认领");
         }
         for (SceneVehicleItem item : items) {
             if (item == null) {
@@ -275,6 +302,10 @@ public class RescuerMobileService {
         }
         DispatchAccidentVehicle target = findAccidentVehicleByPlate(orderId, plate);
         if (target == null) {
+            List<DispatchAccidentVehicle> vehicles = accidentVehicleMapper.findByOrderId(orderId);
+            if (vehicles == null || vehicles.isEmpty()) {
+                throw new RuntimeException("请先补录事故车牌并认领");
+            }
             throw new RuntimeException("车牌与工单事故车不一致");
         }
         claimService.requireClaimedBy(orderId, target.getId(), assignment.getId());
@@ -300,12 +331,79 @@ public class RescuerMobileService {
         record.setParkSubmittedAt(LocalDateTime.now());
         claimService.markDone(orderId, target.getId(), assignment.getId());
         upsert(record);
+        // 本次入库可能让「所有事故车」进入终态：收尾同单其他救援车，订单随即完成
+        dispatchOrderService.settleIdleAssignments(orderId);
         return created;
     }
 
     public DetainedVehicle getTaskDetain(Long userId, Long orderId) {
         requireAssignment(orderId, userId);
         return detainedVehicleMapper.findInYardByDispatchOrderId(orderId);
+    }
+
+    /** 入库登记明细（施救员只能查看自己工单下的记录）。 */
+    public DetainedVehicle getDetain(Long userId, Long detainId) {
+        DetainedVehicle dv = requireOwnedDetain(userId, detainId);
+        return detainedVehicleService.findById(dv.getId());
+    }
+
+    public List<DetainMedia> listDetainMedia(Long userId, Long detainId) {
+        requireOwnedDetain(userId, detainId);
+        return detainedVehicleService.listMedia(detainId);
+    }
+
+    /**
+     * 修改入库登记：仅限本人工单、在库状态。
+     * 扣押编码/入场编号是凭证与吊牌号码，不允许在移动端修改。
+     */
+    @Transactional
+    public DetainedVehicle updateDetain(Long userId, Long detainId, DetainUpdateRequest req) {
+        if (req == null) {
+            throw new RuntimeException("参数无效");
+        }
+        DetainedVehicle exist = requireOwnedDetain(userId, detainId);
+        DispatchVehicleAssignment assignment = requireAssignmentAccepted(exist.getDispatchOrderId(), userId);
+        if (!"IN_YARD".equals(exist.getStatus())) {
+            throw new RuntimeException("仅在库记录可修改");
+        }
+        if (req.getPlateNo() != null && !req.getPlateNo().trim().isEmpty()) {
+            String plate = req.getPlateNo().trim();
+            DispatchAccidentVehicle target = findAccidentVehicleByPlate(exist.getDispatchOrderId(), plate);
+            if (target == null) {
+                throw new RuntimeException("车牌与工单事故车不一致");
+            }
+        }
+        // 不允许把记录改挂到别的工单
+        req.setDispatchOrderId(exist.getDispatchOrderId());
+        // 施救人员由登记人决定；移动端表单没有该字段，空值视为不改
+        if (req.getRescuerName() == null || req.getRescuerName().trim().isEmpty()) {
+            req.setRescuerName(exist.getRescuerName());
+        }
+        detainedVehicleService.update(detainId, req);
+
+        // 多车工单的现场摘要以入库记录为准，单车主流程才回写工单停放信息
+        if (detainedVehicleMapper.findAllByDispatchOrderId(exist.getDispatchOrderId()).size() <= 1) {
+            DispatchFieldRecord record = fieldRecordMapper.findByAssignmentId(assignment.getId());
+            if (record != null) {
+                record.setParkAddress(buildParkAddress(req.getParkingLotId(), req.getParkingAreaId(),
+                        req.getStallNo()));
+                record.setParkRemark(req.getRemark());
+                upsert(record);
+            }
+        }
+        return detainedVehicleService.findById(detainId);
+    }
+
+    private DetainedVehicle requireOwnedDetain(Long userId, Long detainId) {
+        DetainedVehicle dv = detainedVehicleMapper.findById(detainId);
+        if (dv == null) {
+            throw new RuntimeException("扣留车辆不存在");
+        }
+        if (dv.getDispatchOrderId() == null) {
+            throw new RuntimeException("扣留车辆未关联工单");
+        }
+        requireAssignment(dv.getDispatchOrderId(), userId);
+        return dv;
     }
 
     public String previewEntryNo(Long userId, Long orderId) {
@@ -380,16 +478,20 @@ public class RescuerMobileService {
     }
 
     private String buildParkAddress(DetainInRequest req) {
-        ParkingLot lot = parkingLotService.findById(req.getParkingLotId());
+        return buildParkAddress(req.getParkingLotId(), req.getParkingAreaId(), req.getStallNo());
+    }
+
+    private String buildParkAddress(Long parkingLotId, Long parkingAreaId, String stallNo) {
+        ParkingLot lot = parkingLotService.findById(parkingLotId);
         StringBuilder sb = new StringBuilder(lot != null && lot.getName() != null ? lot.getName() : "停车场");
-        if (req.getParkingAreaId() != null) {
-            ParkingArea area = parkingAreaService.findById(req.getParkingAreaId());
+        if (parkingAreaId != null) {
+            ParkingArea area = parkingAreaService.findById(parkingAreaId);
             if (area != null && area.getName() != null) {
                 sb.append('/').append(area.getName());
             }
         }
-        if (req.getStallNo() != null && !req.getStallNo().isBlank()) {
-            sb.append(" 车位").append(req.getStallNo().trim());
+        if (stallNo != null && !stallNo.isBlank()) {
+            sb.append(" 车位").append(stallNo.trim());
         }
         return sb.toString();
     }
@@ -478,11 +580,24 @@ public class RescuerMobileService {
 
     public List<DispatchMedia> listMedia(Long userId, Long orderId) {
         DispatchVehicleAssignment assignment = requireAssignment(orderId, userId);
-        List<DispatchMedia> byAssignment = mediaMapper.findByAssignmentId(assignment.getId());
-        if (byAssignment != null && !byAssignment.isEmpty()) {
-            return byAssignment;
+        List<DispatchMedia> owned = mediaMapper.findByAssignmentId(assignment.getId());
+        if (owned == null) {
+            owned = List.of();
         }
-        return mediaMapper.findByOrderId(orderId);
+        List<DispatchMedia> all = mediaMapper.findByOrderId(orderId);
+        if (all == null || all.isEmpty() || !all.stream().anyMatch(m -> m != null && m.getAssignmentId() == null)) {
+            return owned;
+        }
+        if (!soleAssignment(orderId)) {
+            return owned;
+        }
+        List<DispatchMedia> result = new ArrayList<>(owned);
+        for (DispatchMedia media : all) {
+            if (media != null && media.getAssignmentId() == null) {
+                result.add(media);
+            }
+        }
+        return result;
     }
 
     @Transactional
@@ -583,6 +698,72 @@ public class RescuerMobileService {
         }
     }
 
+    public Long currentAssignmentId(Long userId, Long orderId) {
+        return requireAssignment(orderId, userId).getId();
+    }
+
+    /** 这一趟自己的现场摘要。没有派车编号的旧记录只在整单只有一趟派车时沿用。 */
+    private DispatchFieldRecord fieldRecordForAssignment(Long orderId, Long assignmentId) {
+        DispatchFieldRecord own = fieldRecordMapper.findByAssignmentId(assignmentId);
+        if (own != null) {
+            return own;
+        }
+        DispatchFieldRecord legacy = fieldRecordMapper.findByOrderId(orderId);
+        if (legacy != null && legacy.getAssignmentId() == null && soleAssignment(orderId)) {
+            return legacy;
+        }
+        return null;
+    }
+
+    private List<SceneVehicleVO> sceneForAssignment(Long orderId, Long assignmentId, List<SceneVehicleVO> rows) {
+        if (rows == null || rows.isEmpty()) {
+            return List.of();
+        }
+        boolean legacyVisible = rows.stream().anyMatch(row -> row != null && row.getAssignmentId() == null)
+                && soleAssignment(orderId);
+        List<SceneVehicleVO> visible = new ArrayList<>();
+        for (SceneVehicleVO row : rows) {
+            if (row == null) {
+                continue;
+            }
+            if (assignmentId.equals(row.getAssignmentId()) || (row.getAssignmentId() == null && legacyVisible)) {
+                visible.add(row);
+            }
+        }
+        return visible;
+    }
+
+    private List<DetainedVehicle> detainsForAssignment(Long orderId, Long assignmentId,
+                                                       List<DispatchAccidentVehicle> accidentVehicles,
+                                                       List<DetainedVehicle> detains) {
+        if (detains == null || detains.isEmpty()) {
+            return List.of();
+        }
+        if (soleAssignment(orderId)) {
+            return detains;
+        }
+        Set<String> plates = new HashSet<>();
+        if (accidentVehicles != null) {
+            for (DispatchAccidentVehicle vehicle : accidentVehicles) {
+                if (vehicle != null && assignmentId.equals(vehicle.getHandleAssignmentId())) {
+                    plates.add(PlateNos.normalize(vehicle.getPlateNo()));
+                }
+            }
+        }
+        List<DetainedVehicle> visible = new ArrayList<>();
+        for (DetainedVehicle detain : detains) {
+            if (detain != null && plates.contains(PlateNos.normalize(detain.getPlateNo()))) {
+                visible.add(detain);
+            }
+        }
+        return visible;
+    }
+
+    private boolean soleAssignment(Long orderId) {
+        List<DispatchVehicleAssignment> rows = assignmentMapper.findByOrderId(orderId);
+        return rows != null && rows.size() == 1;
+    }
+
     private DispatchVehicleAssignment requireAssignment(Long orderId, Long userId) {
         if (dispatchOrderMapper.findById(orderId) == null) {
             throw new RuntimeException("工单不存在");
@@ -590,7 +771,8 @@ public class RescuerMobileService {
         if (userId == null) {
             throw new RuntimeException("无权操作该工单");
         }
-        DispatchVehicleAssignment a = assignmentMapper.findByOrderIdAndRescuerId(orderId, userId);
+        DispatchVehicleAssignment a = AssignmentSelector.current(
+                assignmentMapper.findAllByOrderIdAndRescuerId(orderId, userId));
         if (a == null) {
             throw new RuntimeException("无权操作该工单");
         }

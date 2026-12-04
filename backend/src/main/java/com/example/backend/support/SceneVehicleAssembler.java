@@ -49,6 +49,7 @@ public class SceneVehicleAssembler {
         for (DispatchSceneVehicle row : rows) {
             SceneVehicleVO vo = new SceneVehicleVO();
             vo.setId(row.getId());
+            vo.setAssignmentId(row.getAssignmentId());
             vo.setAccidentVehicleId(row.getAccidentVehicleId());
             vo.setPlateNo(row.getPlateNo());
             vo.setVehicleType(row.getVehicleType());

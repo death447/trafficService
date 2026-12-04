@@ -5,6 +5,7 @@ import com.example.backend.common.Result;
 import com.example.backend.dto.BindVehicleRequest;
 import com.example.backend.dto.CheckinRequest;
 import com.example.backend.dto.DetainInRequest;
+import com.example.backend.dto.DetainUpdateRequest;
 import com.example.backend.dto.LocationReportRequest;
 import com.example.backend.dto.LocationReportResponse;
 import com.example.backend.dto.ParkRequest;
@@ -18,12 +19,10 @@ import com.example.backend.entity.DetainedVehicle;
 import com.example.backend.entity.DispatchAccidentVehicle;
 import com.example.backend.entity.DispatchMedia;
 import com.example.backend.entity.DispatchOrder;
-import com.example.backend.entity.DispatchVehicleAssignment;
 import com.example.backend.entity.ParkingArea;
 import com.example.backend.entity.ParkingLot;
 import com.example.backend.entity.RescueVehicle;
 import com.example.backend.entity.User;
-import com.example.backend.mapper.DispatchVehicleAssignmentMapper;
 import com.example.backend.mapper.UserMapper;
 import com.example.backend.security.CustomUserDetails;
 import com.example.backend.service.AccidentVehicleClaimService;
@@ -51,9 +50,6 @@ public class RescuerMobileController {
 
     @Autowired
     private UserMapper userMapper;
-
-    @Autowired
-    private DispatchVehicleAssignmentMapper assignmentMapper;
 
     @Autowired
     private AccidentVehicleClaimService claimService;
@@ -246,6 +242,38 @@ public class RescuerMobileController {
         }
     }
 
+    @GetMapping("/detain/{detainId}")
+    @PreAuthorize("hasAuthority('rescuer:park')")
+    public Result<DetainedVehicle> getDetain(@PathVariable Long detainId) {
+        try {
+            return Result.success(rescuerMobileService.getDetain(currentUserId(), detainId));
+        } catch (RuntimeException e) {
+            return Result.error(e.getMessage());
+        }
+    }
+
+    @GetMapping("/detain/{detainId}/media")
+    @PreAuthorize("hasAuthority('rescuer:park')")
+    public Result<List<DetainMedia>> listDetainMedia(@PathVariable Long detainId) {
+        try {
+            return Result.success(rescuerMobileService.listDetainMedia(currentUserId(), detainId));
+        } catch (RuntimeException e) {
+            return Result.error(e.getMessage());
+        }
+    }
+
+    @PutMapping("/detain/{detainId}")
+    @OperationLog(module = "救援执行", action = "修改入库登记", bizType = "detained_vehicle", bizNo = "#detainId")
+    @PreAuthorize("hasAuthority('rescuer:park')")
+    public Result<DetainedVehicle> updateDetain(@PathVariable Long detainId,
+                                                @RequestBody DetainUpdateRequest request) {
+        try {
+            return Result.success(rescuerMobileService.updateDetain(currentUserId(), detainId, request));
+        } catch (RuntimeException e) {
+            return Result.error(e.getMessage());
+        }
+    }
+
     @PostMapping("/detain/{detainId}/media")
     @OperationLog(module = "救援执行", action = "上传扣留材料", bizType = "detained_vehicle", bizNo = "#detainId")
     @PreAuthorize("hasAuthority('rescuer:park')")
@@ -314,11 +342,19 @@ public class RescuerMobileController {
     }
 
     private Long currentAssignmentId(Long orderId) {
-        DispatchVehicleAssignment a = assignmentMapper.findByOrderIdAndRescuerId(orderId, currentUserId());
-        if (a == null) {
-            throw new RuntimeException("无权操作该工单");
+        return rescuerMobileService.currentAssignmentId(currentUserId(), orderId);
+    }
+
+    @PostMapping("/tasks/{orderId}/accident-vehicles")
+    @OperationLog(module = "救援执行", action = "补录事故车", bizType = "dispatch_order", bizNo = "#orderId")
+    @PreAuthorize("hasAuthority('rescuer:task')")
+    public Result<DispatchAccidentVehicle> appendAccidentVehicle(
+            @PathVariable Long orderId, @RequestBody DispatchAccidentVehicle vehicle) {
+        try {
+            return Result.success(rescuerMobileService.appendAccidentVehicle(currentUserId(), orderId, vehicle));
+        } catch (RuntimeException e) {
+            return Result.error(e.getMessage());
         }
-        return a.getId();
     }
 
     @PostMapping("/tasks/{orderId}/accident-vehicles/{avId}/claim")
@@ -354,6 +390,7 @@ public class RescuerMobileController {
             @PathVariable Long orderId, @PathVariable Long avId) {
         try {
             claimService.markDone(orderId, avId, currentAssignmentId(orderId));
+            dispatchOrderService.settleIdleAssignments(orderId);
             return Result.success(null);
         } catch (RuntimeException e) {
             return Result.error(e.getMessage());
@@ -369,6 +406,7 @@ public class RescuerMobileController {
         try {
             String remark = request == null ? null : request.getRemark();
             claimService.markSelfLeft(orderId, avId, currentAssignmentId(orderId), remark);
+            dispatchOrderService.settleIdleAssignments(orderId);
             return Result.success(null);
         } catch (RuntimeException e) {
             return Result.error(e.getMessage());

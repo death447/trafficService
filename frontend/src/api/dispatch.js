@@ -16,6 +16,14 @@ export function updateDispatch(id, data) {
   return request.put(`/dispatch/${id}`, data)
 }
 
+export function updateDispatchLocation(id, data) {
+  return request.put(`/dispatch/${id}/location`, data)
+}
+
+export function appendAccidentVehicle(orderId, data) {
+  return request.post(`/dispatch/${orderId}/accident-vehicles`, data)
+}
+
 export function assignDispatch(id, data) {
   return request.post(`/dispatch/${id}/assign`, data)
 }

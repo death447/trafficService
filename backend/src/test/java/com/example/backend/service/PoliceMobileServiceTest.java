@@ -8,6 +8,8 @@ import com.example.backend.entity.DispatchFieldRecord;
 import com.example.backend.entity.DispatchMedia;
 import com.example.backend.entity.DispatchOrder;
 import com.example.backend.entity.DispatchOrderEvaluation;
+import com.example.backend.entity.DispatchVehicleAssignment;
+import com.example.backend.mapper.DispatchVehicleAssignmentMapper;
 import com.example.backend.mapper.DispatchFieldRecordMapper;
 import com.example.backend.mapper.DispatchMediaMapper;
 import com.example.backend.mapper.DispatchOrderEvaluationMapper;
@@ -37,6 +39,7 @@ class PoliceMobileServiceTest {
     @Mock DispatchMediaMapper mediaMapper;
     @Mock DispatchOrderEvaluationMapper evaluationMapper;
     @Mock com.example.backend.support.SceneVehicleAssembler sceneVehicleAssembler;
+    @Mock DispatchVehicleAssignmentMapper assignmentMapper;
     @InjectMocks PoliceMobileService service;
 
     @Test
@@ -100,6 +103,28 @@ class PoliceMobileServiceTest {
         assertEquals("粤B8", d.getFieldRecord().getPlateNo());
         assertEquals(1, d.getMedias().size());
         assertNull(d.getEvaluation());
+    }
+
+    @Test
+    void getTaskUsesEarliestAssignmentAcceptTimeWhenOrderColumnIsEmpty() {
+        DispatchOrder order = new DispatchOrder();
+        order.setId(52L);
+        order.setStatus("ACCEPTED");
+        DispatchVehicleAssignment later = new DispatchVehicleAssignment();
+        later.setAcceptedAt(LocalDateTime.parse("2026-11-30T16:00:00"));
+        DispatchVehicleAssignment earlier = new DispatchVehicleAssignment();
+        earlier.setAcceptedAt(LocalDateTime.parse("2026-11-30T15:07:29"));
+        DispatchVehicleAssignment waiting = new DispatchVehicleAssignment();
+        when(dispatchOrderMapper.findById(52L)).thenReturn(order);
+        when(assignmentMapper.findByOrderId(52L)).thenReturn(List.of(waiting, later, earlier));
+        when(accidentVehicleMapper.findByOrderId(52L)).thenReturn(List.of());
+        when(fieldRecordMapper.findByOrderId(52L)).thenReturn(null);
+        when(mediaMapper.findByOrderId(52L)).thenReturn(List.of());
+        when(evaluationMapper.findByOrderId(52L)).thenReturn(null);
+
+        PoliceTaskDetail d = service.getTask(52L);
+
+        assertEquals(LocalDateTime.parse("2026-11-30T15:07:29"), d.getOrder().getAcceptedAt());
     }
 
     @Test

@@ -249,6 +249,7 @@ const statusLabels = {
   DISPATCHED: '已派单',
   ACCEPTED: '已接单',
   COMPLETED: '已完成',
+  CLOSED: '无作业结束',
   ABORTED: '已中止'
 }
 

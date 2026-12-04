@@ -75,6 +75,14 @@ export function completeTask(id) {
   return request({ url: `${PREFIX}/tasks/${id}/complete`, method: 'POST' })
 }
 
+export function appendAccidentVehicle(orderId, data) {
+  return request({
+    url: `${PREFIX}/tasks/${orderId}/accident-vehicles`,
+    method: 'POST',
+    data
+  })
+}
+
 export function claimAccidentVehicle(orderId, avId) {
   return request({
     url: `${PREFIX}/tasks/${orderId}/accident-vehicles/${avId}/claim`,
@@ -131,6 +139,18 @@ export function uploadDetainPhoto(detainId, filePath) {
     name: 'file',
     formData: { bizType: 'PARK' }
   })
+}
+
+export function getDetainDetail(detainId) {
+  return request({ url: `${PREFIX}/detain/${detainId}` })
+}
+
+export function listDetainMedia(detainId) {
+  return request({ url: `${PREFIX}/detain/${detainId}/media` })
+}
+
+export function updateDetainInfo(detainId, data) {
+  return request({ url: `${PREFIX}/detain/${detainId}`, method: 'PUT', data })
 }
 
 export function listDictOptions(type) {

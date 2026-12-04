@@ -1,16 +1,29 @@
 <template>
   <view class="page">
-    <view v-if="existing" class="card">
-      <view class="section-title">该车辆已入库</view>
-      <view class="line">车牌：{{ existing.plateNo || '-' }}</view>
-      <view class="line">扣押编号：{{ existing.detainNo || '-' }}</view>
-      <view class="line">入场编号：{{ existing.entryNo || '-' }}</view>
-      <view class="line">停放场地：{{ existing.parkingLotName || existingLotName || '-' }}</view>
-      <view class="line">入库时间：{{ formatTime(existing.inTime) }}</view>
-      <view class="hint">同一辆车不能重复入库；要登记本工单的其他事故车，请在下方切换。</view>
+    <view v-if="detains.length" class="card">
+      <view class="section-title">本工单入库记录（{{ detains.length }} 条）</view>
+      <view
+        v-for="d in detains"
+        :key="'rec-' + d.id"
+        class="record-item"
+        @click="goRecordDetail(d)"
+      >
+        <view class="record-head">
+          <text class="record-plate">{{ d.plateNo || '-' }}</text>
+          <text class="record-status" :class="{ 'record-status-muted': d.status !== 'IN_YARD' }">
+            {{ detainStatusText(d.status) }}
+          </text>
+        </view>
+        <view class="line">扣押编号：{{ d.detainNo || '-' }}</view>
+        <view class="line" v-if="d.entryNo">入场编号：{{ d.entryNo }}</view>
+        <view class="line">停放：{{ recordParkText(d) }}</view>
+        <view class="line">入库时间：{{ formatTime(d.inTime) }}</view>
+        <view class="line" v-if="d.outTime">出库时间：{{ formatTime(d.outTime) }}</view>
+        <view class="line record-more">查看明细 / 编辑 ›</view>
+      </view>
     </view>
 
-    <view v-if="existing && switchableVehicles.length" class="card">
+    <view v-if="!isEdit && switchableVehicles.length" class="card">
       <view class="section-title">继续登记其他事故车</view>
       <view
         v-for="v in switchableVehicles"
@@ -23,11 +36,21 @@
       </view>
     </view>
 
-    <view v-if="existing" class="btn-ghost" style="margin-top: 24rpx" @click="goBack">返回</view>
-
-    <view v-else-if="!accidentVehicles.length && hasAccidentVehicles" class="card">
-      <view class="section-title">暂无可入库的事故车</view>
-      <view class="line muted">本工单你负责的事故车都已入库或已拖离；如需继续登记，请先在任务详情认领事故车。</view>
+    <view v-if="!isEdit && !canRegister" class="card">
+      <view class="section-title">
+        {{ !hasAccidentVehicles
+          ? '请先补录事故车牌'
+          : existing && accidentVehicles.length
+            ? '该车辆已入库'
+            : '本工单已无可登记的事故车' }}
+      </view>
+      <view class="line muted">
+        {{ !hasAccidentVehicles
+          ? '入库前需要事故车牌，并且由你认领。请先在任务详情补录车牌、签到并认领。'
+          : existing && accidentVehicles.length
+            ? `车牌 ${existing.plateNo || '-'} 已有在库记录，同一辆车不能重复入库；请在「继续登记其他事故车」里切换。`
+            : '本工单你负责的事故车都已入库或已拖离；如需继续登记，请先在任务详情认领事故车。' }}
+      </view>
       <view class="btn-ghost" style="margin-top: 24rpx" @click="goBack">返回</view>
     </view>
 
@@ -53,20 +76,35 @@
       </view>
 
       <view v-show="step === 1" class="card">
+        <view v-if="isEdit" class="edit-banner">正在修改入库登记，扣押编码与入场编号不可变更</view>
         <view class="field">
           <view class="field-label">扣押编码 *</view>
-          <input class="field-input" v-model="form.detainNo" placeholder="请填写强制扣押凭证编码" />
+          <input
+            class="field-input"
+            v-model="form.detainNo"
+            :disabled="isEdit"
+            placeholder="请填写强制扣押凭证编码"
+          />
         </view>
         <view class="field">
           <view class="field-label">车牌号码 *</view>
           <view class="plate-row">
-            <input class="field-input plate-input" v-model="form.plateNo" placeholder="请填写车牌号码" />
-            <text v-if="accidentVehicles.length > 1" class="link" @click="vehiclePickerVisible = true">选择事故车</text>
+            <input
+              class="field-input plate-input"
+              v-model="form.plateNo"
+              :disabled="isEdit"
+              placeholder="请填写车牌号码"
+            />
+            <text
+              v-if="!isEdit && accidentVehicles.length > 1"
+              class="link"
+              @click="vehiclePickerVisible = true"
+            >选择事故车</text>
           </view>
           <view v-if="accidentVehicles.length" class="hint">
             工单事故车：{{ accidentPlates }}
           </view>
-          <view v-else class="hint">请先在任务详情认领事故车</view>
+          <view v-else-if="!isEdit" class="hint">请先在任务详情认领事故车</view>
         </view>
         <view class="field">
           <view class="field-label">厂牌型号</view>
@@ -218,6 +256,14 @@
           <view class="field-label">停放照片</view>
           <view class="media-grid">
             <image
+              v-for="m in existingParkPhotos"
+              :key="'ep' + m.id"
+              class="thumb"
+              :src="mediaUrl(m.filePath)"
+              mode="aspectFill"
+              @click="previewServerList(existingParkPhotos, m.filePath)"
+            />
+            <image
               v-for="(p, i) in parkPhotos"
               :key="'p' + i"
               class="thumb"
@@ -269,7 +315,10 @@ import {
   detainInTask,
   getTaskEntryNo,
   uploadDetainPhoto,
-  listDictOptions
+  listDictOptions,
+  getDetainDetail,
+  listDetainMedia,
+  updateDetainInfo
 } from '../../api/rescuer'
 import { getMe } from '../../api/auth'
 import { mediaUrl } from '../../utils/request'
@@ -284,6 +333,9 @@ const reasons = [
 const colorNames = ['黑', '白', '银', '灰', '红', '蓝', '绿', '黄', '其他']
 
 const id = ref(null)
+const detainId = ref(null)
+const editRecord = ref(null)
+const existingParkPhotos = ref([])
 const accidentVehicles = ref([])
 const detains = ref([])
 const hasAccidentVehicles = ref(false)
@@ -346,11 +398,24 @@ function currentVehiclePlate() {
   return normPlate(form.plateNo)
 }
 
-/** 已入库卡片里还能继续登记的其它事故车。 */
+/** 还能继续登记的事故车：既没入库、也不是当前选中的那辆。 */
 const switchableVehicles = computed(() => {
   const plate = currentVehiclePlate()
-  return accidentVehicles.value.filter((v) => normPlate(v.plateNo) !== plate)
+  const inYardPlates = new Set(
+    (detains.value || [])
+      .filter((d) => d && d.status === 'IN_YARD')
+      .map((d) => normPlate(d.plateNo))
+  )
+  return accidentVehicles.value.filter((v) => {
+    const p = normPlate(v.plateNo)
+    return p !== plate && !inYardPlates.has(p)
+  })
 })
+
+/** 是否可以展示录入表单：当前车辆没入库，且有我认领、尚未终态的事故车。 */
+const canRegister = computed(
+  () => !existing.value && accidentVehicles.value.length > 0
+)
 const lotNames = computed(() => lots.value.map((lot) => lot.name || `停车场#${lot.id}`))
 const lotIndex = computed(() => {
   const idx = lots.value.findIndex((lot) => String(lot.id) === String(form.parkingLotId))
@@ -366,6 +431,21 @@ const existingLotName = computed(() => {
   const lot = lots.value.find((row) => String(row.id) === String(existing.value.parkingLotId))
   return lot ? (lot.name || `停车场#${lot.id}`) : ''
 })
+
+function detainStatusText(status) {
+  const map = { IN_YARD: '在库', OUT: '已出库', CLEARED: '已清理' }
+  return map[status] || status || '-'
+}
+
+/** 入库记录的停放信息：场地 / 区域 / 车位。 */
+function recordParkText(d) {
+  const parts = []
+  if (d.parkingLotName) parts.push(d.parkingLotName)
+  if (d.parkingAreaName) parts.push(d.parkingAreaName)
+  if (d.stallNo) parts.push(`车位 ${d.stallNo}`)
+  return parts.length ? parts.join(' · ') : '-'
+}
+
 const areaNames = computed(() => areas.value.map((a) => a.name || `区域#${a.id}`))
 const areaIndex = computed(() => {
   const idx = areas.value.findIndex((a) => String(a.id) === String(form.parkingAreaId))
@@ -388,8 +468,10 @@ const rescueMethodIndex = computed(() => {
 const primaryLabel = computed(() => {
   if (submitting.value) return '提交中…'
   if (step.value < 3) return '下一步'
-  return '确定提交'
+  return isEdit.value ? '保存修改' : '确定提交'
 })
+
+const isEdit = computed(() => detainId.value != null)
 
 function formatNow() {
   const d = new Date()
@@ -405,9 +487,61 @@ function formatTime(value) {
 onLoad(async (q) => {
   if (!requirePageAccess('rescuer')) return
   id.value = q.id
+  detainId.value = q.detainId ? Number(q.detainId) : null
+  if (isEdit.value) uni.setNavigationBarTitle({ title: '修改入库信息' })
   await Promise.all([loadTask(), loadLots(), loadMe(), loadDicts()])
-  loadEntryNo()
+  if (isEdit.value) {
+    await loadEditDetain()
+  } else {
+    loadEntryNo()
+  }
 })
+
+/** 编辑模式：把已有入库登记回填到表单。 */
+async function loadEditDetain() {
+  try {
+    const res = await getDetainDetail(detainId.value)
+    const d = res.data || null
+    if (!d) {
+      uni.showToast({ title: '入库记录不存在', icon: 'none' })
+      return
+    }
+    if (d.status !== 'IN_YARD') {
+      uni.showToast({ title: '已出库记录不可修改', icon: 'none' })
+      uni.navigateBack()
+      return
+    }
+    editRecord.value = d
+    entryNo.value = d.entryNo || ''
+    form.detainNo = d.detainNo || ''
+    form.plateNo = d.plateNo || ''
+    form.vehicleType = d.vehicleType || ''
+    form.brandModel = d.brandModel || ''
+    form.vehicleColor = d.vehicleColor || ''
+    form.mileage = d.mileage || ''
+    form.importantEquipment = d.importantEquipment || '无'
+    form.hasKey = d.hasKey || ''
+    form.detainDept = d.detainDept || ''
+    form.rescuerName = d.rescuerName || form.rescuerName
+    form.rescueReason = d.rescueReason || form.rescueReason
+    form.rescueMethod = d.rescueMethod || ''
+    form.rescueTime = d.rescueTime ? formatTime(d.rescueTime) : form.rescueTime
+    form.rescueAddress = d.rescueAddress || ''
+    form.stallNo = d.stallNo || ''
+    form.remark = d.remark || ''
+    form.parkingLotId = d.parkingLotId != null ? String(d.parkingLotId) : ''
+    await loadAreas(form.parkingLotId)
+    form.parkingAreaId = d.parkingAreaId != null ? String(d.parkingAreaId) : ''
+    try {
+      const mediaRes = await listDetainMedia(detainId.value)
+      existingParkPhotos.value = (mediaRes.data || []).filter((m) => m.bizType === 'PARK')
+    } catch (_) {
+      existingParkPhotos.value = []
+    }
+  } catch (e) {
+    uni.showToast({ title: (e && e.message) || '加载入库记录失败', icon: 'none' })
+  }
+}
 
 async function loadTask() {
   try {
@@ -427,11 +561,7 @@ async function loadTask() {
     )
     if (accidentVehicles.value.length) {
       applyVehicle(accidentVehicles.value[0])
-    } else if (!hasAccidentVehicles.value) {
-      // 历史工单没有事故车明细：沿用单车主流程，用工单上的车牌/车型预填
-      form.plateNo = o?.plateNo || ''
-      form.vehicleType = o?.vehicleTypeName || form.vehicleType
-    } else {
+    } else if (hasAccidentVehicles.value) {
       // 已无可登记车辆时，用已在库记录回填车牌，才能显示「该车辆已入库」而不是空白表单
       const inYard = detains.value.find((d) => d && d.status === 'IN_YARD')
       if (inYard) form.plateNo = inYard.plateNo || ''
@@ -601,6 +731,11 @@ function previewServer(index) {
   uni.previewImage({ urls, current: urls[index] })
 }
 
+function previewServerList(list, filePath) {
+  const urls = list.map((m) => mediaUrl(m.filePath))
+  uni.previewImage({ urls, current: mediaUrl(filePath) })
+}
+
 function fillLocation() {
   const apply = (lng, lat) => {
     const text = `${lat.toFixed(6)},${lng.toFixed(6)}`
@@ -656,8 +791,7 @@ async function onSubmit() {
     uni.showToast({ title: '请填写扣押编码、车牌并选择停车场', icon: 'none' })
     return
   }
-  const body = { detainNo, plateNo: plate, parkingLotId: lotId }
-  if (entryNo.value) body.entryNo = entryNo.value
+  const body = { plateNo: plate, parkingLotId: lotId }
   if (form.parkingAreaId) body.parkingAreaId = Number(form.parkingAreaId)
   const put = (key, val) => {
     const s = String(val || '').trim()
@@ -680,21 +814,75 @@ async function onSubmit() {
 
   submitting.value = true
   try {
-    const res = await detainInTask(id.value, body)
-    const created = res.data || {}
-    const detainId = created.id
-    if (detainId) {
-      for (const path of parkPhotos.value) {
-        try {
-          await uploadDetainPhoto(detainId, path)
-        } catch (_) {}
-      }
+    if (isEdit.value) {
+      await updateDetainInfo(detainId.value, body)
+      await uploadParkPhotos(detainId.value)
+      uni.showToast({ title: '已保存修改', icon: 'success' })
+      submitting.value = false
+      setTimeout(() => uni.navigateBack(), 500)
+      return
     }
+    const createBody = { detainNo, ...body }
+    if (entryNo.value) createBody.entryNo = entryNo.value
+    const res = await detainInTask(id.value, createBody)
+    const created = res.data || {}
+    if (created.id) await uploadParkPhotos(created.id)
     uni.showToast({ title: `已入库 ${created.detainNo || detainNo}`, icon: 'success' })
-    setTimeout(() => uni.navigateBack(), 400)
-  } catch (_) {
     submitting.value = false
+    // 刷新工单：刚入库的车会退出可登记列表，能立刻接着登记下一辆
+    await loadTask()
+    const next = switchableVehicles.value[0]
+    if (next) {
+      resetFormFor(next)
+      uni.showToast({ title: `已入库，请继续登记 ${next.plateNo || '下一辆'}`, icon: 'none', duration: 2500 })
+      return
+    }
+    setTimeout(() => uni.navigateBack(), 600)
+  } catch (e) {
+    submitting.value = false
+    uni.showToast({ title: e?.message || '提交失败', icon: 'none', duration: 2500 })
   }
+}
+
+/** 上传本次选择的停放照片；个别失败不阻断主流程，但会提示。 */
+async function uploadParkPhotos(detainIdValue) {
+  let failed = 0
+  for (const path of parkPhotos.value) {
+    try {
+      await uploadDetainPhoto(detainIdValue, path)
+    } catch (_) {
+      failed += 1
+    }
+  }
+  if (failed) {
+    uni.showToast({ title: `${failed} 张停放照片上传失败，可稍后重试`, icon: 'none', duration: 2500 })
+  }
+  parkPhotos.value = []
+}
+
+function goRecordDetail(d) {
+  if (!d || !d.id) return
+  uni.navigateTo({ url: `/pages/task/detain-detail?id=${d.id}&orderId=${id.value}` })
+}
+
+/** 切到下一辆事故车时清空本次录入内容，保留停车场/区域等通用信息。 */
+function resetFormFor(vehicle) {
+  selectedVehicle.value = vehicle || null
+  form.plateNo = vehicle?.plateNo || ''
+  form.vehicleType = vehicle?.vehicleTypeName || ''
+  form.detainNo = ''
+  form.brandModel = ''
+  form.vehicleColor = ''
+  form.mileage = ''
+  form.importantEquipment = '无'
+  form.hasKey = ''
+  form.stallNo = ''
+  form.remark = ''
+  form.rescueTime = formatNow()
+  parkPhotos.value = []
+  step.value = 1
+  loadEntryNo()
+  loadDamage()
 }
 </script>
 
@@ -806,6 +994,52 @@ async function onSubmit() {
 .switch-sub {
   font-size: 24rpx;
   color: #2979ff;
+}
+.record-item {
+  margin-top: 16rpx;
+  padding: 20rpx;
+  border-radius: 12rpx;
+  background: #f7f9fc;
+}
+.record-item + .record-item {
+  margin-top: 16rpx;
+}
+.record-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+}
+.record-plate {
+  font-size: 30rpx;
+  font-weight: 600;
+}
+.record-status {
+  flex-shrink: 0;
+  padding: 2rpx 14rpx;
+  border-radius: 999rpx;
+  font-size: 22rpx;
+  color: #1b7f3b;
+  background: #e6f5ec;
+}
+.record-status-muted {
+  color: #8a93a5;
+  background: #eef1f5;
+}
+.record-more {
+  color: #2979ff;
+  font-size: 24rpx;
+}
+.edit-banner {
+  margin-bottom: 20rpx;
+  padding: 16rpx 20rpx;
+  border-radius: 12rpx;
+  background: #eef4ff;
+  color: #2979ff;
+  font-size: 24rpx;
+}
+.record-item {
+  cursor: pointer;
 }
 .area {
   min-height: 140rpx;

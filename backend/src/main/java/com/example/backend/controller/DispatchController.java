@@ -4,10 +4,12 @@ import com.example.backend.annotation.OperationLog;
 import com.example.backend.common.PageParams;
 import com.example.backend.common.Result;
 import com.example.backend.dto.AbortDispatchRequest;
+import com.example.backend.dto.LocationUpdateRequest;
 import com.example.backend.dto.AssignDispatchRequest;
 import com.example.backend.dto.DispatchOverview;
 import com.example.backend.dto.ReassignAccidentVehicleRequest;
 import com.example.backend.dto.SelfLeftRequest;
+import com.example.backend.entity.DispatchAccidentVehicle;
 import com.example.backend.entity.DispatchOrder;
 import com.example.backend.security.CustomUserDetails;
 import com.example.backend.service.AccidentVehicleClaimService;
@@ -17,6 +19,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
+
+import java.math.BigDecimal;
 
 import java.util.Map;
 
@@ -89,6 +93,33 @@ public class DispatchController {
                 return Result.success(dispatchOrderService.findById(id));
             }
             return Result.error("更新工单失败");
+        } catch (RuntimeException e) {
+            return Result.error(e.getMessage());
+        }
+    }
+
+    @PostMapping("/{orderId}/accident-vehicles")
+    @OperationLog(module = "派单管理", action = "补录事故车", bizType = "dispatch_order", bizNo = "#orderId")
+    @PreAuthorize("hasAuthority('dispatch:edit')")
+    public Result<DispatchOrder> appendAccidentVehicle(
+            @PathVariable Long orderId, @RequestBody DispatchAccidentVehicle vehicle) {
+        try {
+            dispatchOrderService.appendAccidentVehicle(orderId, vehicle);
+            return Result.success(dispatchOrderService.findById(orderId));
+        } catch (RuntimeException e) {
+            return Result.error(e.getMessage());
+        }
+    }
+
+    @PutMapping("/{id}/location")
+    @OperationLog(module = "派单管理", action = "补事故坐标", bizType = "dispatch_order", bizNo = "#id")
+    @PreAuthorize("hasAuthority('dispatch:edit')")
+    public Result<DispatchOrder> updateLocation(@PathVariable Long id, @RequestBody LocationUpdateRequest request) {
+        try {
+            BigDecimal longitude = request == null ? null : request.getLongitude();
+            BigDecimal latitude = request == null ? null : request.getLatitude();
+            dispatchOrderService.updateLocation(id, longitude, latitude);
+            return Result.success(dispatchOrderService.findById(id));
         } catch (RuntimeException e) {
             return Result.error(e.getMessage());
         }
@@ -177,6 +208,7 @@ public class DispatchController {
         try {
             String remark = request == null ? null : request.getRemark();
             claimService.markSelfLeft(orderId, avId, null, remark);
+            dispatchOrderService.settleIdleAssignments(orderId);
             return Result.success(null);
         } catch (RuntimeException e) {
             return Result.error(e.getMessage());

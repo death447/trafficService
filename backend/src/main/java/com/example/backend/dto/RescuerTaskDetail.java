@@ -19,4 +19,10 @@ public class RescuerTaskDetail {
     private List<DetainedVehicle> detains;
     /** 当前施救员在该工单上的派车记录 id，用于识别「我认领的事故车」。 */
     private Long assignmentId;
+    /** 当前派车状态（DISPATCHED/ACCEPTED/COMPLETED/CLOSED/...），CLOSED 表示无作业结束。 */
+    private String assignmentStatus;
+    /** 派车结束原因：无作业结束 / 系统自动完成。 */
+    private String assignmentEndReason;
+    /** 派车结束时是否一件事故车都没认领。 */
+    private boolean assignmentNoWork;
 }

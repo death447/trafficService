@@ -69,13 +69,60 @@ class DispatchOrderServiceTest {
     }
 
     @Test
-    void createRequiresAtLeastOneAccidentVehicleWithPlate() {
-        DispatchOrder order = basePendingOrder();
+    void createRejectsMissingAccidentAddress() {
+        DispatchOrder order = new DispatchOrder();
+        order.setAccidentAddress("  ");
+        RuntimeException ex = assertThrows(RuntimeException.class, () -> service.create(order, 7L));
+        assertTrue(ex.getMessage().contains("事故地点"));
+    }
+
+    @Test
+    void createAllowsOrderWithOnlyAccidentAddress() {
+        DispatchOrder order = new DispatchOrder();
+        order.setAccidentAddress(" 测试路 ");
         order.setAccidentVehicles(List.of());
         Role d = new Role(); d.setRoleCode("DISPATCHER");
         when(userMapper.findRolesByUserId(7L)).thenReturn(List.of(d));
-        RuntimeException ex = assertThrows(RuntimeException.class, () -> service.create(order, 7L));
-        assertTrue(ex.getMessage().contains("至少"));
+        when(dispatchOrderMapper.insert(any())).thenAnswer(inv -> {
+            DispatchOrder o = inv.getArgument(0);
+            o.setId(101L);
+            return 1;
+        });
+
+        assertTrue(service.create(order, 7L));
+        assertEquals("测试路", order.getAccidentAddress());
+        assertNull(order.getPlateNo());
+        assertNull(order.getRescueReason());
+        verify(accidentVehicleMapper).deleteByOrderId(101L);
+        verify(accidentVehicleMapper, never()).insert(any(DispatchAccidentVehicle.class));
+    }
+
+    @Test
+    void updateLocationWritesCoordinatesWhileOrderIsOpen() {
+        DispatchOrder order = new DispatchOrder();
+        order.setId(5L);
+        order.setStatus("DISPATCHED");
+        when(dispatchOrderMapper.findById(5L)).thenReturn(order);
+        when(dispatchOrderMapper.updateCoordinates(eq(5L), eq(new BigDecimal("120.755")), eq(new BigDecimal("30.764"))))
+                .thenReturn(1);
+
+        service.updateLocation(5L, new BigDecimal("120.755"), new BigDecimal("30.764"));
+
+        verify(dispatchOrderMapper).updateCoordinates(5L, new BigDecimal("120.755"), new BigDecimal("30.764"));
+    }
+
+    @Test
+    void updateLocationRejectsFinishedOrder() {
+        DispatchOrder order = new DispatchOrder();
+        order.setId(5L);
+        order.setStatus("COMPLETED");
+        when(dispatchOrderMapper.findById(5L)).thenReturn(order);
+
+        RuntimeException ex = assertThrows(RuntimeException.class,
+                () -> service.updateLocation(5L, new BigDecimal("120.755"), new BigDecimal("30.764")));
+
+        assertTrue(ex.getMessage().contains("不可修改"));
+        verify(dispatchOrderMapper, never()).updateCoordinates(anyLong(), any(), any());
     }
 
     @Test
@@ -180,7 +227,7 @@ class DispatchOrderServiceTest {
             o.setDispatchedAt(order.getDispatchedAt());
             return o;
         });
-        when(assignmentMapper.countByOrderIdAndVehicleId(eq(10L), anyLong())).thenReturn(0);
+        when(assignmentMapper.countActiveByOrderIdAndVehicleId(eq(10L), anyLong())).thenReturn(0);
         when(assignmentMapper.insert(any())).thenAnswer(inv -> {
             DispatchVehicleAssignment a = inv.getArgument(0);
             a.setId(a.getVehicleId());
@@ -250,7 +297,7 @@ class DispatchOrderServiceTest {
             o.setDispatchedAt(order.getDispatchedAt());
             return o;
         });
-        when(assignmentMapper.countByOrderIdAndVehicleId(eq(11L), anyLong())).thenReturn(0);
+        when(assignmentMapper.countActiveByOrderIdAndVehicleId(eq(11L), anyLong())).thenReturn(0);
         when(assignmentMapper.insert(any())).thenAnswer(inv -> {
             DispatchVehicleAssignment a = inv.getArgument(0);
             a.setId(a.getVehicleId());
@@ -305,7 +352,7 @@ class DispatchOrderServiceTest {
             o.setStatus("PENDING");
             return o;
         });
-        when(assignmentMapper.countByOrderIdAndVehicleId(eq(12L), anyLong())).thenReturn(0);
+        when(assignmentMapper.countActiveByOrderIdAndVehicleId(eq(12L), anyLong())).thenReturn(0);
         when(assignmentMapper.insert(any())).thenAnswer(inv -> {
             DispatchVehicleAssignment a = inv.getArgument(0);
             a.setId(1L);
@@ -506,7 +553,7 @@ class DispatchOrderServiceTest {
             o.setStatus("PENDING");
             return o;
         });
-        when(assignmentMapper.countByOrderIdAndVehicleId(13L, 404L)).thenReturn(0);
+        when(assignmentMapper.countActiveByOrderIdAndVehicleId(13L, 404L)).thenReturn(0);
         when(rescueVehicleService.requireAssignable(404L)).thenThrow(new RuntimeException("?????"));
         assertThrows(RuntimeException.class, () -> service.create(order, 7L));
     }
@@ -531,7 +578,7 @@ class DispatchOrderServiceTest {
             o.setStatus("PENDING");
             return o;
         });
-        when(assignmentMapper.countByOrderIdAndVehicleId(14L, 1L)).thenReturn(0);
+        when(assignmentMapper.countActiveByOrderIdAndVehicleId(14L, 1L)).thenReturn(0);
         when(rescueVehicleService.requireAssignable(1L)).thenThrow(new RuntimeException("??????????"));
         RuntimeException ex = assertThrows(RuntimeException.class, () -> service.create(order, 7L));
         assertTrue(ex.getMessage().contains("??"));
@@ -592,7 +639,7 @@ class DispatchOrderServiceTest {
         Role driver = new Role();
         driver.setRoleCode("TOW_DRIVER");
         when(dispatchOrderMapper.findById(9L)).thenReturn(order);
-        when(assignmentMapper.countByOrderIdAndVehicleId(9L, 3L)).thenReturn(0);
+        when(assignmentMapper.countActiveByOrderIdAndVehicleId(9L, 3L)).thenReturn(0);
         when(rescueVehicleService.requireAssignable(3L)).thenReturn(vehicle);
         when(userMapper.findRolesByUserId(7L)).thenReturn(List.of(driver));
         when(assignmentMapper.insert(any())).thenAnswer(inv -> {
@@ -620,6 +667,48 @@ class DispatchOrderServiceTest {
     }
 
     @Test
+    void assignAllowsSameVehicleAfterEarlierAssignmentFinished() {
+        DispatchOrder order = new DispatchOrder();
+        order.setId(9L);
+        order.setStatus("PENDING");
+        RescueVehicle vehicle = new RescueVehicle();
+        vehicle.setId(3L);
+        vehicle.setDriverUserId(7L);
+        Role driver = new Role();
+        driver.setRoleCode("TOW_DRIVER");
+        when(dispatchOrderMapper.findById(9L)).thenReturn(order);
+        when(assignmentMapper.countActiveByOrderIdAndVehicleId(9L, 3L)).thenReturn(0);
+        when(rescueVehicleService.requireAssignable(3L)).thenReturn(vehicle);
+        when(userMapper.findRolesByUserId(7L)).thenReturn(List.of(driver));
+        when(assignmentMapper.insert(any())).thenReturn(1);
+        DispatchVehicleAssignment created = new DispatchVehicleAssignment();
+        created.setId(101L);
+        created.setDispatchOrderId(9L);
+        created.setVehicleId(3L);
+        created.setRescuerId(7L);
+        created.setStatus("DISPATCHED");
+        when(assignmentMapper.findByOrderId(9L)).thenReturn(List.of(created));
+
+        service.assign(9L, 3L, null);
+
+        verify(assignmentMapper).insert(any());
+        verify(rescueVehicleService).markBusy(3L);
+    }
+
+    @Test
+    void assignRejectsVehicleWithInProgressAssignment() {
+        DispatchOrder order = new DispatchOrder();
+        order.setId(9L);
+        order.setStatus("PENDING");
+        when(dispatchOrderMapper.findById(9L)).thenReturn(order);
+        when(assignmentMapper.countActiveByOrderIdAndVehicleId(9L, 3L)).thenReturn(1);
+
+        RuntimeException ex = assertThrows(RuntimeException.class, () -> service.assign(9L, 3L, null));
+        assertTrue(ex.getMessage().contains("已派到本工单"));
+        verify(assignmentMapper, never()).insert(any());
+    }
+
+    @Test
     void assignRejectsCompletedOrder() {
         DispatchOrder order = new DispatchOrder();
         order.setId(9L);
@@ -635,7 +724,7 @@ class DispatchOrderServiceTest {
         order.setId(9L);
         order.setStatus("PENDING");
         when(dispatchOrderMapper.findById(9L)).thenReturn(order);
-        when(assignmentMapper.countByOrderIdAndVehicleId(9L, 3L)).thenReturn(0);
+        when(assignmentMapper.countActiveByOrderIdAndVehicleId(9L, 3L)).thenReturn(0);
         when(rescueVehicleService.requireAssignable(3L))
                 .thenThrow(new RuntimeException("车辆已离线，无法派单"));
         RuntimeException ex = assertThrows(RuntimeException.class, () -> service.assign(9L, 3L, null));
@@ -656,13 +745,15 @@ class DispatchOrderServiceTest {
         a.setStatus("ACCEPTED");
         a.setCheckedInAt(LocalDateTime.now());
         when(dispatchOrderMapper.findById(9L)).thenReturn(order);
-        when(assignmentMapper.findByOrderIdAndRescuerId(9L, 7L)).thenReturn(a);
+        when(assignmentMapper.findAllByOrderIdAndRescuerId(9L, 7L)).thenReturn(List.of(a));
         when(assignmentMapper.update(any())).thenReturn(1);
         when(assignmentMapper.findByOrderId(9L)).thenAnswer(inv -> {
             a.setStatus("COMPLETED");
             return List.of(a);
         });
         when(assignmentMapper.countActiveByVehicleId(3L)).thenReturn(0);
+        when(accidentVehicleMapper.findByOrderId(9L)).thenReturn(List.of(new DispatchAccidentVehicle()));
+        when(claimService.claimedCount(9L, 1L)).thenReturn(1);
         // 本单事故车均已终态，工单才允许 COMPLETED
         when(claimService.allHandled(9L)).thenReturn(true);
 
@@ -895,13 +986,40 @@ class DispatchOrderServiceTest {
     }
 
     @Test
+    void acceptUsesInProgressAssignmentWhenEarlierOneIsCompleted() {
+        DispatchOrder o = new DispatchOrder();
+        o.setId(1L);
+        o.setStatus("PENDING");
+        DispatchVehicleAssignment completed = new DispatchVehicleAssignment();
+        completed.setId(10L);
+        completed.setStatus("COMPLETED");
+        completed.setRescuerId(3L);
+        completed.setVehicleId(8L);
+        DispatchVehicleAssignment dispatched = new DispatchVehicleAssignment();
+        dispatched.setId(20L);
+        dispatched.setStatus("DISPATCHED");
+        dispatched.setRescuerId(3L);
+        dispatched.setVehicleId(8L);
+        when(dispatchOrderMapper.findById(1L)).thenReturn(o);
+        when(assignmentMapper.findAllByOrderIdAndRescuerId(1L, 3L)).thenReturn(List.of(completed, dispatched));
+        when(assignmentMapper.update(any())).thenReturn(1);
+        when(assignmentMapper.findByOrderId(1L)).thenAnswer(inv -> List.of(completed, dispatched));
+
+        service.accept(1L, 3L);
+
+        assertEquals("COMPLETED", completed.getStatus());
+        assertEquals("ACCEPTED", dispatched.getStatus());
+        assertNotNull(dispatched.getAcceptedAt());
+    }
+
+    @Test
     void acceptMovesDispatchedToAccepted() {
         DispatchOrder o = new DispatchOrder();
         o.setId(1L); o.setStatus("DISPATCHED"); o.setRescuerId(3L);
         DispatchVehicleAssignment a = new DispatchVehicleAssignment();
         a.setId(10L); a.setStatus("DISPATCHED"); a.setRescuerId(3L); a.setVehicleId(8L);
         when(dispatchOrderMapper.findById(1L)).thenReturn(o);
-        when(assignmentMapper.findByOrderIdAndRescuerId(1L, 3L)).thenReturn(a);
+        when(assignmentMapper.findAllByOrderIdAndRescuerId(1L, 3L)).thenReturn(List.of(a));
         when(assignmentMapper.update(any())).thenReturn(1);
         when(assignmentMapper.findByOrderId(1L)).thenAnswer(inv -> {
             a.setStatus("ACCEPTED");
@@ -911,6 +1029,7 @@ class DispatchOrderServiceTest {
         assertEquals("ACCEPTED", a.getStatus());
         assertNotNull(a.getAcceptedAt());
         assertEquals("ACCEPTED", o.getStatus());
+        org.mockito.Mockito.verify(dispatchOrderMapper).markAcceptedAt(1L, a.getAcceptedAt());
     }
 
     @Test
@@ -918,7 +1037,7 @@ class DispatchOrderServiceTest {
         DispatchOrder o = new DispatchOrder();
         o.setId(1L); o.setStatus("DISPATCHED");
         when(dispatchOrderMapper.findById(1L)).thenReturn(o);
-        when(assignmentMapper.findByOrderIdAndRescuerId(1L, 3L)).thenReturn(null);
+        when(assignmentMapper.findAllByOrderIdAndRescuerId(1L, 3L)).thenReturn(null);
         assertThrows(RuntimeException.class, () -> service.accept(1L, 3L));
     }
 
@@ -929,7 +1048,8 @@ class DispatchOrderServiceTest {
         DispatchVehicleAssignment a = new DispatchVehicleAssignment();
         a.setId(10L); a.setStatus("DISPATCHED"); a.setRescuerId(3L); a.setVehicleId(8L);
         when(dispatchOrderMapper.findById(1L)).thenReturn(o);
-        when(assignmentMapper.findByOrderIdAndRescuerId(1L, 3L)).thenReturn(a);
+        when(claimService.allHandled(1L)).thenReturn(false);
+        when(assignmentMapper.findAllByOrderIdAndRescuerId(1L, 3L)).thenReturn(List.of(a));
         when(assignmentMapper.update(any())).thenReturn(1);
         when(assignmentMapper.findByOrderId(1L)).thenAnswer(inv -> {
             a.setStatus("REJECTED");
@@ -950,7 +1070,7 @@ class DispatchOrderServiceTest {
         a.setStatus("ACCEPTED");
         a.setCheckedInAt(LocalDateTime.now());
         when(dispatchOrderMapper.findById(1L)).thenReturn(o);
-        when(assignmentMapper.findByOrderIdAndRescuerId(1L, 3L)).thenReturn(a);
+        when(assignmentMapper.findAllByOrderIdAndRescuerId(1L, 3L)).thenReturn(List.of(a));
         assertThrows(RuntimeException.class, () -> service.reject(1L, 3L, "x"));
     }
 
@@ -963,7 +1083,7 @@ class DispatchOrderServiceTest {
         DispatchVehicleAssignment a = new DispatchVehicleAssignment();
         a.setStatus("ACCEPTED");
         when(dispatchOrderMapper.findById(1L)).thenReturn(o);
-        when(assignmentMapper.findByOrderIdAndRescuerId(1L, 3L)).thenReturn(a);
+        when(assignmentMapper.findAllByOrderIdAndRescuerId(1L, 3L)).thenReturn(List.of(a));
         assertThrows(RuntimeException.class, () ->
             service.checkin(1L, 3L, new BigDecimal("121.0000000"), new BigDecimal("31.0100000"), "AUTO", null));
     }
@@ -977,8 +1097,11 @@ class DispatchOrderServiceTest {
         a.setVehicleId(8L);
         a.setRescuerId(3L);
         when(dispatchOrderMapper.findById(1L)).thenReturn(o);
-        when(assignmentMapper.findByOrderIdAndRescuerId(1L, 3L)).thenReturn(a);
-        assertThrows(RuntimeException.class, () -> service.complete(1L, 3L));
+        when(assignmentMapper.findAllByOrderIdAndRescuerId(1L, 3L)).thenReturn(List.of(a));
+        when(accidentVehicleMapper.findByOrderId(1L)).thenReturn(List.of(new DispatchAccidentVehicle()));
+        when(claimService.claimedCount(1L, a.getId())).thenReturn(1);
+        RuntimeException ex = assertThrows(RuntimeException.class, () -> service.complete(1L, 3L));
+        assertTrue(ex.getMessage().contains("签到"));
     }
 
     @Test
@@ -1088,6 +1211,61 @@ class DispatchOrderServiceTest {
     }
 
     @Test
+    void dispatcherCompleteSettlesActiveAssignmentWhenAccidentVehiclesAreDone() {
+        DispatchOrder order = new DispatchOrder();
+        order.setId(1L);
+        order.setStatus("ACCEPTED");
+        DispatchVehicleAssignment active = new DispatchVehicleAssignment();
+        active.setId(10L);
+        active.setDispatchOrderId(1L);
+        active.setVehicleId(5L);
+        active.setRescuerId(9L);
+        active.setStatus("ACCEPTED");
+        when(dispatchOrderMapper.findById(1L)).thenReturn(order);
+        when(accidentVehicleMapper.findByOrderId(1L)).thenReturn(List.of(new DispatchAccidentVehicle()));
+        when(claimService.allHandled(1L)).thenReturn(true);
+        when(claimService.claimedCount(1L, 10L)).thenReturn(1);
+        when(assignmentMapper.findByOrderId(1L)).thenReturn(List.of(active));
+        when(assignmentMapper.update(any())).thenReturn(1);
+        when(assignmentMapper.countActiveByVehicleId(5L)).thenReturn(0);
+        when(dispatchOrderMapper.update(any())).thenReturn(1);
+
+        service.complete(1L);
+
+        assertEquals("COMPLETED", active.getStatus());
+        assertEquals(DispatchOrderService.END_REASON_AUTO_COMPLETED, active.getEndReason());
+        assertEquals("COMPLETED", order.getStatus());
+        verify(rescueVehicleService).markIdle(5L);
+    }
+
+    @Test
+    void dispatcherCompleteClosesNoWorkAssignmentAndCompletesOrder() {
+        DispatchOrder order = new DispatchOrder();
+        order.setId(1L);
+        order.setStatus("DISPATCHED");
+        DispatchVehicleAssignment active = new DispatchVehicleAssignment();
+        active.setId(11L);
+        active.setDispatchOrderId(1L);
+        active.setVehicleId(6L);
+        active.setStatus("DISPATCHED");
+        when(dispatchOrderMapper.findById(1L)).thenReturn(order);
+        when(accidentVehicleMapper.findByOrderId(1L)).thenReturn(List.of(new DispatchAccidentVehicle()));
+        when(claimService.allHandled(1L)).thenReturn(true);
+        when(claimService.claimedCount(1L, 11L)).thenReturn(0);
+        when(assignmentMapper.findByOrderId(1L)).thenReturn(List.of(active));
+        when(assignmentMapper.update(any())).thenReturn(1);
+        when(assignmentMapper.countActiveByVehicleId(6L)).thenReturn(0);
+        when(dispatchOrderMapper.update(any())).thenReturn(1);
+
+        service.complete(1L);
+
+        assertEquals(DispatchOrderService.ASSIGNMENT_CLOSED, active.getStatus());
+        assertEquals(DispatchOrderService.END_REASON_NO_WORK, active.getEndReason());
+        assertEquals("COMPLETED", order.getStatus());
+        assertNotNull(order.getCompletedAt());
+    }
+
+    @Test
     void completeBlockedWhenAccidentVehicleUnhandled() {
         DispatchOrder order = new DispatchOrder();
         order.setId(1L);
@@ -1166,7 +1344,7 @@ class DispatchOrderServiceTest {
         // 判定完全委托给 claimService，故以 allHandled=false 表达 B 未处理。
         when(claimService.allHandled(1L)).thenReturn(false);
         when(dispatchOrderMapper.findById(1L)).thenReturn(order);
-        when(assignmentMapper.findByOrderIdAndRescuerId(1L, 9L)).thenReturn(rejecting);
+        when(assignmentMapper.findAllByOrderIdAndRescuerId(1L, 9L)).thenReturn(List.of(rejecting));
         when(assignmentMapper.update(any())).thenReturn(1);
         when(assignmentMapper.findByOrderId(1L)).thenAnswer(inv -> List.of(done, rejecting));
         when(assignmentMapper.countActiveByVehicleId(6L)).thenReturn(0);
@@ -1178,6 +1356,29 @@ class DispatchOrderServiceTest {
         assertEquals("PENDING", order.getStatus());
         assertNull(order.getCompletedAt());
         verify(claimService).allHandled(1L);
+    }
+
+    @Test
+    void mobileCompleteRejectsOrderWithoutAccidentVehicles() {
+        DispatchOrder order = new DispatchOrder();
+        order.setId(1L);
+        order.setStatus("ACCEPTED");
+        DispatchVehicleAssignment mine = new DispatchVehicleAssignment();
+        mine.setId(10L);
+        mine.setDispatchOrderId(1L);
+        mine.setVehicleId(5L);
+        mine.setRescuerId(9L);
+        mine.setStatus("ACCEPTED");
+        mine.setCheckedInAt(LocalDateTime.now());
+        when(dispatchOrderMapper.findById(1L)).thenReturn(order);
+        when(assignmentMapper.findAllByOrderIdAndRescuerId(1L, 9L)).thenReturn(List.of(mine));
+        when(accidentVehicleMapper.findByOrderId(1L)).thenReturn(List.of());
+
+        RuntimeException ex = assertThrows(RuntimeException.class, () -> service.complete(1L, 9L));
+        assertTrue(ex.getMessage().contains("补录"));
+        verify(assignmentMapper, never()).update(any());
+        assertEquals("ACCEPTED", mine.getStatus());
+        assertEquals("ACCEPTED", order.getStatus());
     }
 
     @Test
@@ -1195,7 +1396,9 @@ class DispatchOrderServiceTest {
         // 本人认领的事故车已处理（requireAllHandledBy 通过），另一辆事故车仍 PENDING。
         when(claimService.allHandled(1L)).thenReturn(false);
         when(dispatchOrderMapper.findById(1L)).thenReturn(order);
-        when(assignmentMapper.findByOrderIdAndRescuerId(1L, 9L)).thenReturn(mine);
+        when(assignmentMapper.findAllByOrderIdAndRescuerId(1L, 9L)).thenReturn(List.of(mine));
+        when(accidentVehicleMapper.findByOrderId(1L)).thenReturn(List.of(new DispatchAccidentVehicle()));
+        when(claimService.claimedCount(1L, 10L)).thenReturn(1);
         when(assignmentMapper.update(any())).thenReturn(1);
         when(assignmentMapper.findByOrderId(1L)).thenReturn(List.of(mine));
         when(assignmentMapper.countActiveByVehicleId(5L)).thenReturn(0);
@@ -1248,12 +1451,307 @@ class DispatchOrderServiceTest {
         a.setRescuerId(9L);
         a.setStatus("ACCEPTED");
         when(dispatchOrderMapper.findById(1L)).thenReturn(order);
-        when(assignmentMapper.findByOrderIdAndRescuerId(1L, 9L)).thenReturn(a);
+        when(assignmentMapper.findAllByOrderIdAndRescuerId(1L, 9L)).thenReturn(List.of(a));
         when(assignmentMapper.findByOrderId(1L)).thenReturn(List.of(a));
         when(assignmentMapper.countActiveByVehicleId(5L)).thenReturn(0);
 
         service.reject(1L, 9L, "车辆故障");
 
         verify(claimService).releaseAllByAssignment(1L, 50L);
+    }
+
+    @Test
+    void settleClosesNoWorkAssignmentAndCompletesOrder() {
+        DispatchOrder order = new DispatchOrder();
+        order.setId(1L);
+        order.setStatus("ACCEPTED");
+        DispatchVehicleAssignment worked = new DispatchVehicleAssignment();
+        worked.setId(10L);
+        worked.setDispatchOrderId(1L);
+        worked.setVehicleId(5L);
+        worked.setRescuerId(9L);
+        worked.setStatus("COMPLETED");
+        DispatchVehicleAssignment idle = new DispatchVehicleAssignment();
+        idle.setId(11L);
+        idle.setDispatchOrderId(1L);
+        idle.setVehicleId(6L);
+        idle.setRescuerId(8L);
+        idle.setStatus("ACCEPTED");
+        idle.setCheckedInAt(LocalDateTime.now());
+
+        when(claimService.allHandled(1L)).thenReturn(true);
+        when(claimService.claimedCount(1L, 11L)).thenReturn(0);
+        when(dispatchOrderMapper.findById(1L)).thenReturn(order);
+        when(accidentVehicleMapper.findByOrderId(1L)).thenReturn(List.of(accidentVehicle(90L, "DONE", 10L),
+                accidentVehicle(91L, "DONE", 10L)));
+        when(assignmentMapper.findByOrderId(1L)).thenReturn(List.of(worked, idle));
+        when(assignmentMapper.update(any())).thenReturn(1);
+        when(assignmentMapper.countActiveByVehicleId(6L)).thenReturn(0);
+        when(dispatchOrderMapper.update(any())).thenReturn(1);
+
+        assertTrue(service.settleIdleAssignments(1L));
+
+        assertEquals("CLOSED", idle.getStatus());
+        assertEquals(DispatchOrderService.END_REASON_NO_WORK, idle.getEndReason());
+        assertNotNull(idle.getClosedAt());
+        assertNull(idle.getCompletedAt());
+        // 干过活的派车不受影响
+        assertEquals("COMPLETED", worked.getStatus());
+        assertEquals("COMPLETED", order.getStatus());
+        assertNotNull(order.getCompletedAt());
+        // 兼容列指向真正干活的派车，而不是被关闭的空跑车
+        assertEquals(5L, order.getVehicleId());
+        assertEquals(9L, order.getRescuerId());
+        verify(rescueVehicleService).markIdle(6L);
+    }
+
+    @Test
+    void settleCompletesActiveAssignmentThatAlreadyDidWork() {
+        DispatchOrder order = new DispatchOrder();
+        order.setId(1L);
+        order.setStatus("ACCEPTED");
+        DispatchVehicleAssignment mine = new DispatchVehicleAssignment();
+        mine.setId(10L);
+        mine.setDispatchOrderId(1L);
+        mine.setVehicleId(5L);
+        mine.setRescuerId(9L);
+        mine.setStatus("ACCEPTED");
+        mine.setCheckedInAt(LocalDateTime.now());
+
+        when(claimService.allHandled(1L)).thenReturn(true);
+        when(claimService.claimedCount(1L, 10L)).thenReturn(2);
+        when(dispatchOrderMapper.findById(1L)).thenReturn(order);
+        when(accidentVehicleMapper.findByOrderId(1L)).thenReturn(List.of(accidentVehicle(90L, "DONE", 10L),
+                accidentVehicle(91L, "DONE", 10L)));
+        when(assignmentMapper.findByOrderId(1L)).thenReturn(List.of(mine));
+        when(assignmentMapper.update(any())).thenReturn(1);
+        when(assignmentMapper.countActiveByVehicleId(5L)).thenReturn(0);
+        when(dispatchOrderMapper.update(any())).thenReturn(1);
+
+        assertTrue(service.settleIdleAssignments(1L));
+
+        assertEquals("COMPLETED", mine.getStatus());
+        assertEquals(DispatchOrderService.END_REASON_AUTO_COMPLETED, mine.getEndReason());
+        assertNotNull(mine.getCompletedAt());
+        assertNull(mine.getClosedAt());
+        assertEquals("COMPLETED", order.getStatus());
+    }
+
+    @Test
+    void settleDoesNothingWhileAccidentVehiclesUnhandled() {
+        when(accidentVehicleMapper.findByOrderId(1L)).thenReturn(List.of(accidentVehicle(90L, "HANDLING", 10L)));
+        when(claimService.allHandled(1L)).thenReturn(false);
+
+        assertFalse(service.settleIdleAssignments(1L));
+
+        verify(assignmentMapper, never()).update(any());
+        verify(dispatchOrderMapper, never()).update(any());
+    }
+
+    @Test
+    void refreshCompletesOrderWhenNobodyClaimedAndAllAccidentVehiclesAreTerminal() {
+        DispatchOrder order = new DispatchOrder();
+        order.setId(1L);
+        order.setStatus("ACCEPTED");
+        order.setVehicleId(6L);
+        order.setRescuerId(8L);
+        DispatchVehicleAssignment closed = new DispatchVehicleAssignment();
+        closed.setId(11L);
+        closed.setDispatchOrderId(1L);
+        closed.setVehicleId(6L);
+        closed.setRescuerId(8L);
+        closed.setStatus("CLOSED");
+        when(dispatchOrderMapper.findById(1L)).thenReturn(order);
+        when(assignmentMapper.findByOrderId(1L)).thenReturn(List.of(closed));
+        when(claimService.allHandled(1L)).thenReturn(true);
+        when(dispatchOrderMapper.update(any())).thenReturn(1);
+
+        service.refreshOrderStatus(1L);
+
+        assertEquals("COMPLETED", order.getStatus());
+        assertNotNull(order.getCompletedAt());
+    }
+
+    @Test
+    void refreshCompletesUndispatchedOrderWhenAllAccidentVehiclesAreTerminal() {
+        DispatchOrder order = new DispatchOrder();
+        order.setId(1L);
+        order.setStatus("PENDING");
+        when(dispatchOrderMapper.findById(1L)).thenReturn(order);
+        when(assignmentMapper.findByOrderId(1L)).thenReturn(List.of());
+        when(claimService.allHandled(1L)).thenReturn(true);
+        when(dispatchOrderMapper.update(any())).thenReturn(1);
+
+        service.refreshOrderStatus(1L);
+
+        assertEquals("COMPLETED", order.getStatus());
+        assertNotNull(order.getCompletedAt());
+    }
+
+    @Test
+    void settleCompletesOrderWhenNoAssignmentAndAllAccidentVehiclesAreTerminal() {
+        DispatchOrder order = new DispatchOrder();
+        order.setId(1L);
+        order.setStatus("PENDING");
+        when(accidentVehicleMapper.findByOrderId(1L)).thenReturn(List.of(new DispatchAccidentVehicle()));
+        when(claimService.allHandled(1L)).thenReturn(true);
+        when(assignmentMapper.findByOrderId(1L)).thenReturn(List.of());
+        when(dispatchOrderMapper.findById(1L)).thenReturn(order);
+        when(dispatchOrderMapper.update(any())).thenReturn(1);
+
+        service.settleIdleAssignments(1L);
+
+        assertEquals("COMPLETED", order.getStatus());
+    }
+
+    @Test
+    void settleSkipsLegacyOrdersWithoutAccidentVehicleRows() {
+        when(accidentVehicleMapper.findByOrderId(1L)).thenReturn(List.of());
+
+        assertFalse(service.settleIdleAssignments(1L));
+
+        verify(claimService, never()).allHandled(anyLong());
+        verify(assignmentMapper, never()).update(any());
+    }
+
+    @Test
+    void mobileCompleteRejectsZeroWorkAssignmentInMultiVehicleOrder() {
+        DispatchOrder order = new DispatchOrder();
+        order.setId(1L);
+        order.setStatus("ACCEPTED");
+        DispatchVehicleAssignment mine = new DispatchVehicleAssignment();
+        mine.setId(10L);
+        mine.setDispatchOrderId(1L);
+        mine.setVehicleId(6L);
+        mine.setRescuerId(9L);
+        mine.setStatus("ACCEPTED");
+        mine.setCheckedInAt(LocalDateTime.now());
+        DispatchAccidentVehicle av = new DispatchAccidentVehicle();
+        av.setId(90L);
+        av.setDispatchOrderId(1L);
+        av.setPlateNo("浙F10001");
+        av.setHandleStatus("DONE");
+        av.setHandleAssignmentId(11L);
+
+        when(dispatchOrderMapper.findById(1L)).thenReturn(order);
+        when(assignmentMapper.findAllByOrderIdAndRescuerId(1L, 9L)).thenReturn(List.of(mine));
+        when(accidentVehicleMapper.findByOrderId(1L)).thenReturn(List.of(av));
+        when(claimService.claimedCount(1L, 10L)).thenReturn(0);
+
+        RuntimeException ex = assertThrows(RuntimeException.class, () -> service.complete(1L, 9L));
+        assertTrue(ex.getMessage().contains("未认领"));
+        verify(assignmentMapper, never()).update(any());
+        assertEquals("ACCEPTED", mine.getStatus());
+    }
+
+    @Test
+    void appendAccidentVehicleOnDispatchedOrderKeepsExistingRows() {
+        DispatchOrder order = new DispatchOrder();
+        order.setId(5L);
+        order.setStatus("DISPATCHED");
+        order.setPlateNo("浙A1");
+        when(dispatchOrderMapper.findById(5L)).thenReturn(order);
+        DispatchAccidentVehicle existing = new DispatchAccidentVehicle();
+        existing.setId(1L);
+        existing.setPlateNo("浙A1");
+        existing.setSortOrder(0);
+        existing.setHandleStatus("HANDLING");
+        existing.setHandleAssignmentId(9L);
+        when(accidentVehicleMapper.findByOrderId(5L)).thenReturn(List.of(existing));
+        when(accidentVehicleMapper.insert(any())).thenReturn(1);
+
+        DispatchAccidentVehicle incoming = new DispatchAccidentVehicle();
+        incoming.setPlateNo(" 浙b2 ");
+        DispatchAccidentVehicle saved = service.appendAccidentVehicle(5L, incoming);
+
+        assertEquals("浙b2", saved.getPlateNo());
+        assertEquals(1, saved.getSortOrder());
+        assertEquals(5L, saved.getDispatchOrderId());
+        assertEquals("PENDING", saved.getHandleStatus());
+        verify(accidentVehicleMapper, never()).deleteByOrderId(any());
+        verify(accidentVehicleMapper).insert(saved);
+        verify(dispatchOrderMapper, never()).update(any());
+    }
+
+    @Test
+    void appendAccidentVehicleSyncsPlateWhenOrderHasNone() {
+        DispatchOrder order = new DispatchOrder();
+        order.setId(5L);
+        order.setStatus("ACCEPTED");
+        when(dispatchOrderMapper.findById(5L)).thenReturn(order);
+        when(accidentVehicleMapper.findByOrderId(5L)).thenReturn(List.of());
+        when(accidentVehicleMapper.insert(any())).thenReturn(1);
+        when(dispatchOrderMapper.update(any())).thenReturn(1);
+
+        DispatchAccidentVehicle incoming = new DispatchAccidentVehicle();
+        incoming.setPlateNo("浙C3");
+        service.appendAccidentVehicle(5L, incoming);
+
+        assertEquals("浙C3", order.getPlateNo());
+        verify(dispatchOrderMapper).update(order);
+    }
+
+    @Test
+    void appendAccidentVehicleRejectsDuplicateAndFinishedOrder() {
+        DispatchOrder dispatched = new DispatchOrder();
+        dispatched.setId(5L);
+        dispatched.setStatus("DISPATCHED");
+        when(dispatchOrderMapper.findById(5L)).thenReturn(dispatched);
+        DispatchAccidentVehicle existing = new DispatchAccidentVehicle();
+        existing.setPlateNo("浙A1");
+        when(accidentVehicleMapper.findByOrderId(5L)).thenReturn(List.of(existing));
+        DispatchAccidentVehicle dup = new DispatchAccidentVehicle();
+        dup.setPlateNo("浙a1");
+        RuntimeException duplicate = assertThrows(RuntimeException.class,
+                () -> service.appendAccidentVehicle(5L, dup));
+        assertTrue(duplicate.getMessage().contains("重复"));
+
+        DispatchOrder completed = new DispatchOrder();
+        completed.setId(6L);
+        completed.setStatus("COMPLETED");
+        when(dispatchOrderMapper.findById(6L)).thenReturn(completed);
+        DispatchAccidentVehicle another = new DispatchAccidentVehicle();
+        another.setPlateNo("浙D4");
+        RuntimeException closed = assertThrows(RuntimeException.class,
+                () -> service.appendAccidentVehicle(6L, another));
+        assertTrue(closed.getMessage().contains("不可追加"));
+        verify(accidentVehicleMapper, never()).insert(any());
+    }
+
+    @Test
+    void closedAssignmentIsTerminalForOrderRefresh() {        DispatchOrder order = new DispatchOrder();
+        order.setId(1L);
+        order.setStatus("ACCEPTED");
+        DispatchVehicleAssignment done = new DispatchVehicleAssignment();
+        done.setId(10L);
+        done.setDispatchOrderId(1L);
+        done.setVehicleId(5L);
+        done.setRescuerId(9L);
+        done.setStatus("COMPLETED");
+        DispatchVehicleAssignment closed = new DispatchVehicleAssignment();
+        closed.setId(11L);
+        closed.setDispatchOrderId(1L);
+        closed.setVehicleId(6L);
+        closed.setRescuerId(8L);
+        closed.setStatus("CLOSED");
+
+        when(dispatchOrderMapper.findById(1L)).thenReturn(order);
+        when(assignmentMapper.findByOrderId(1L)).thenReturn(List.of(done, closed));
+        when(claimService.allHandled(1L)).thenReturn(true);
+        when(dispatchOrderMapper.update(any())).thenReturn(1);
+
+        service.refreshOrderStatus(1L);
+
+        assertEquals("COMPLETED", order.getStatus());
+    }
+
+    private DispatchAccidentVehicle accidentVehicle(Long id, String handleStatus, Long assignmentId) {
+        DispatchAccidentVehicle av = new DispatchAccidentVehicle();
+        av.setId(id);
+        av.setDispatchOrderId(1L);
+        av.setPlateNo("浙F" + id);
+        av.setHandleStatus(handleStatus);
+        av.setHandleAssignmentId(assignmentId);
+        return av;
     }
 }

@@ -38,7 +38,7 @@ import { listTasks } from '../api/rescuer'
 const tabs = [
   { label: '待办', value: 'todo' },
   { label: '已办', value: 'done' },
-  { label: '中止', value: 'aborted' }
+  { label: '已结束', value: 'aborted' }
 ]
 
 const tab = ref('todo')
@@ -51,7 +51,8 @@ function statusText(s) {
     DISPATCHED: '已派单',
     ACCEPTED: '已接单',
     COMPLETED: '已完成',
-    ABORTED: '已中止'
+    ABORTED: '已中止',
+    CLOSED: '无作业结束'
   }
   return map[s] || s || '-'
 }

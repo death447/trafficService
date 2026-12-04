@@ -3,6 +3,7 @@ package com.example.backend.mapper;
 import com.example.backend.entity.DispatchOrder;
 import org.apache.ibatis.annotations.*;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -69,6 +70,14 @@ public interface DispatchOrderMapper {
             "checkin_lat = #{checkinLat}, checkin_mode = #{checkinMode}, checkin_remark = #{checkinRemark}, " +
             "reject_reason = #{rejectReason} WHERE id = #{id}")
     int update(DispatchOrder order);
+
+    @Update("UPDATE dispatch_order SET longitude = #{longitude}, latitude = #{latitude} WHERE id = #{id}")
+    int updateCoordinates(@Param("id") Long id, @Param("longitude") BigDecimal longitude,
+                          @Param("latitude") BigDecimal latitude);
+
+    /** 第一次有人接单时记下工单接单时间，之后再派的车不改这个时间。 */
+    @Update("UPDATE dispatch_order SET accepted_at = #{acceptedAt} WHERE id = #{id} AND accepted_at IS NULL")
+    int markAcceptedAt(@Param("id") Long id, @Param("acceptedAt") LocalDateTime acceptedAt);
 
     @Select("SELECT COUNT(*) FROM dispatch_order WHERE order_no LIKE CONCAT(#{prefix}, '%')")
     int countByOrderNoPrefix(String prefix);

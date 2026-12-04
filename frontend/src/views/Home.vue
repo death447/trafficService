@@ -87,7 +87,9 @@ let pollTimer = null
 const statusLabels = {
   PENDING: '待派单',
   DISPATCHED: '已派单',
-  ACCEPTED: '已接单'
+  ACCEPTED: '已接单',
+  COMPLETED: '已完成',
+  CLOSED: '无作业结束'
 }
 
 function displayNum(n) {

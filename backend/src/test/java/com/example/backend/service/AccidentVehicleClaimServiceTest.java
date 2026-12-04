@@ -49,6 +49,14 @@ class AccidentVehicleClaimServiceTest {
         return a;
     }
 
+    private DetainedVehicle detained(String plateNo) {
+        DetainedVehicle dv = new DetainedVehicle();
+        dv.setDispatchOrderId(1L);
+        dv.setPlateNo(plateNo);
+        dv.setStatus("IN_YARD");
+        return dv;
+    }
+
     private DispatchAccidentVehicle vehicle(Long id, String plateNo, String status, Long assignmentId) {
         DispatchAccidentVehicle v = new DispatchAccidentVehicle();
         v.setId(id);
@@ -186,6 +194,7 @@ class AccidentVehicleClaimServiceTest {
         when(accidentVehicleMapper.findByOrderId(1L)).thenReturn(List.of(
                 vehicle(12L, "浙F765531", "DONE", 50L),
                 vehicle(13L, "浙F666551", "PENDING", null)));
+        when(detainedVehicleMapper.findAllByDispatchOrderId(1L)).thenReturn(List.of(detained("浙F765531")));
 
         RuntimeException ex = assertThrows(RuntimeException.class, () -> service.requireAllHandled(1L));
         assertTrue(ex.getMessage().contains("1 辆"));
@@ -197,15 +206,24 @@ class AccidentVehicleClaimServiceTest {
         when(accidentVehicleMapper.findByOrderId(1L)).thenReturn(List.of(
                 vehicle(12L, "浙F765531", "DONE", 50L),
                 vehicle(13L, "浙F666551", "SELF_LEFT", null)));
+        when(detainedVehicleMapper.findAllByDispatchOrderId(1L)).thenReturn(List.of(detained("浙F765531")));
 
         assertDoesNotThrow(() -> service.requireAllHandled(1L));
     }
 
     @Test
-    void requireAllHandledSkipsOrdersWithoutAccidentVehicles() {
+    void requireAllHandledRejectsOrdersWithoutAccidentVehicles() {
         when(accidentVehicleMapper.findByOrderId(1L)).thenReturn(List.of());
 
-        assertDoesNotThrow(() -> service.requireAllHandled(1L));
+        RuntimeException ex = assertThrows(RuntimeException.class, () -> service.requireAllHandled(1L));
+        assertTrue(ex.getMessage().contains("补录"));
+    }
+
+    @Test
+    void allHandledIsFalseWhenOrderHasNoAccidentVehicles() {
+        when(accidentVehicleMapper.findByOrderId(1L)).thenReturn(List.of());
+
+        assertFalse(service.allHandled(1L));
     }
 
     @Test
@@ -213,8 +231,39 @@ class AccidentVehicleClaimServiceTest {
         when(accidentVehicleMapper.findByOrderId(1L)).thenReturn(List.of(
                 vehicle(12L, "浙F765531", "DONE", 50L),
                 vehicle(13L, "浙F666551", "SELF_LEFT", null)));
+        when(detainedVehicleMapper.findAllByDispatchOrderId(1L)).thenReturn(List.of(detained("浙F765531")));
 
         assertTrue(service.allHandled(1L));
+    }
+
+    @Test
+    void allHandledIsFalseWhenTowedCarHasNotReachedParkingLot() {
+        when(accidentVehicleMapper.findByOrderId(1L)).thenReturn(List.of(
+                vehicle(12L, "浙F765531", "DONE", 50L)));
+
+        assertFalse(service.allHandled(1L));
+        RuntimeException ex = assertThrows(RuntimeException.class, () -> service.requireAllHandled(1L));
+        assertTrue(ex.getMessage().contains("停车场"));
+        assertTrue(ex.getMessage().contains("浙F765531"));
+    }
+
+    @Test
+    void allHandledIsTrueWhenEveryCarSelfLeftWithoutParking() {
+        when(accidentVehicleMapper.findByOrderId(1L)).thenReturn(List.of(
+                vehicle(12L, "浙F765531", "SELF_LEFT", null)));
+
+        assertTrue(service.allHandled(1L));
+        verifyNoInteractions(detainedVehicleMapper);
+    }
+
+    @Test
+    void markDoneRejectsUntilCarIsInParkingLot() {
+        when(accidentVehicleMapper.findById(12L)).thenReturn(vehicle(12L, "浙F765531", "HANDLING", 50L));
+
+        RuntimeException ex = assertThrows(RuntimeException.class, () -> service.markDone(1L, 12L, 50L));
+
+        assertTrue(ex.getMessage().contains("停车场"));
+        verify(accidentVehicleMapper, never()).updateHandleStatusByAssignment(anyLong(), anyLong(), anyLong(), anyString(), any());
     }
 
     @Test
@@ -224,6 +273,19 @@ class AccidentVehicleClaimServiceTest {
                 vehicle(13L, "浙F666551", "HANDLING", 50L)));
 
         assertFalse(service.allHandled(1L));
+    }
+
+    @Test
+    void claimedCountCountsOnlyMyAccidentVehicles() {
+        when(accidentVehicleMapper.findByOrderId(1L)).thenReturn(List.of(
+                vehicle(12L, "浙F765531", "DONE", 50L),
+                vehicle(13L, "浙F666551", "HANDLING", 51L),
+                vehicle(14L, "浙F777771", "PENDING", null)));
+
+        assertEquals(1, service.claimedCount(1L, 50L));
+        assertEquals(1, service.claimedCount(1L, 51L));
+        assertEquals(0, service.claimedCount(1L, 52L));
+        assertEquals(0, service.claimedCount(1L, null));
     }
 
     @Test
@@ -317,6 +379,7 @@ class AccidentVehicleClaimServiceTest {
     void markDoneFailsWhenClaimMovedToAnotherAssignment() {
         // 读时仍归属 50，写时已被改派 / 拖离：条件更新影响 0 行
         when(accidentVehicleMapper.findById(12L)).thenReturn(vehicle(12L, "浙F765531", "HANDLING", 50L));
+        when(detainedVehicleMapper.findAllByDispatchOrderId(1L)).thenReturn(List.of(detained("浙F765531")));
         when(accidentVehicleMapper.updateHandleStatusByAssignment(1L, 12L, 50L, "DONE", null)).thenReturn(0);
 
         RuntimeException ex = assertThrows(RuntimeException.class, () -> service.markDone(1L, 12L, 50L));

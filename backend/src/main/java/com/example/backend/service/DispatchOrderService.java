@@ -17,6 +17,7 @@ import com.example.backend.mapper.DispatchOrderMapper;
 import com.example.backend.mapper.DispatchVehicleAssignmentMapper;
 import com.example.backend.mapper.RescueVehicleMapper;
 import com.example.backend.mapper.UserMapper;
+import com.example.backend.support.AssignmentSelector;
 import com.example.backend.util.GeoUtils;
 import com.example.backend.util.PlateNos;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -39,6 +40,11 @@ import java.util.stream.Collectors;
 
 @Service
 public class DispatchOrderService {
+
+    /** 派车终态：无作业结束（同单事故车已被其他救援车处理完，本车未认领任何车）。 */
+    public static final String ASSIGNMENT_CLOSED = "CLOSED";
+    public static final String END_REASON_NO_WORK = "本单事故车已全部由其他救援车处理，无作业结束";
+    public static final String END_REASON_AUTO_COMPLETED = "本单事故车已全部处理，系统自动完成";
 
     @Autowired
     private DispatchOrderMapper dispatchOrderMapper;
@@ -118,13 +124,26 @@ public class DispatchOrderService {
 
     @Transactional
     public boolean create(DispatchOrder order, Long currentUserId) {
+        String address = order.getAccidentAddress() == null ? "" : order.getAccidentAddress().trim();
+        if (address.isEmpty()) {
+            throw new RuntimeException("请填写事故地点");
+        }
+        order.setAccidentAddress(address);
         List<Long> toAssign = resolveVehicleIdsToAssign(order);
         order.setOrderNo(generateOrderNo());
         order.setStatus("PENDING");
         applyDispatcherAndPrefill(order, currentUserId);
         List<DispatchAccidentVehicle> vehicles = normalizeAndValidateAccidentVehicles(
-                resolveAccidentVehiclesInput(order));
-        syncFirstAccidentVehicleToOrder(order, vehicles.get(0));
+                resolveAccidentVehiclesInput(order), false);
+        if (vehicles.isEmpty()) {
+            order.setPlateNo(null);
+            order.setVehicleTypeId(null);
+            order.setVehicleTypeName(null);
+            order.setPartyName(null);
+            order.setPartyPhone(null);
+        } else {
+            syncFirstAccidentVehicleToOrder(order, vehicles.get(0));
+        }
         order.setAbortReason(null);
         order.setDispatchedAt(null);
         order.setCompletedAt(null);
@@ -204,6 +223,26 @@ public class DispatchOrderService {
         return dispatchOrderMapper.update(existing) > 0;
     }
 
+    /** 补事故坐标。已完成、已中止的工单不再改位置。 */
+    @Transactional
+    public void updateLocation(Long orderId, BigDecimal longitude, BigDecimal latitude) {
+        DispatchOrder order = requireOrder(orderId);
+        String status = order.getStatus();
+        if (!"PENDING".equals(status) && !"DISPATCHED".equals(status) && !"ACCEPTED".equals(status)) {
+            throw new RuntimeException("当前状态不可修改事故坐标");
+        }
+        if (longitude == null || latitude == null
+                || longitude.compareTo(new BigDecimal("-180")) < 0
+                || longitude.compareTo(new BigDecimal("180")) > 0
+                || latitude.compareTo(new BigDecimal("-90")) < 0
+                || latitude.compareTo(new BigDecimal("90")) > 0) {
+            throw new RuntimeException("请在地图上选择有效的事故位置");
+        }
+        if (dispatchOrderMapper.updateCoordinates(orderId, longitude, latitude) <= 0) {
+            throw new RuntimeException("事故坐标保存失败");
+        }
+    }
+
     List<DispatchAccidentVehicle> resolveAccidentVehiclesInput(DispatchOrder order) {
         List<DispatchAccidentVehicle> list = order.getAccidentVehicles();
         if (list != null && !list.isEmpty()) {
@@ -223,18 +262,35 @@ public class DispatchOrderService {
     }
 
     List<DispatchAccidentVehicle> normalizeAndValidateAccidentVehicles(List<DispatchAccidentVehicle> raw) {
+        return normalizeAndValidateAccidentVehicles(raw, true);
+    }
+
+    /**
+     * @param required 编辑工单仍要求至少一辆有效事故车；新建工单只要求事故地点，车牌可空。
+     */
+    List<DispatchAccidentVehicle> normalizeAndValidateAccidentVehicles(
+            List<DispatchAccidentVehicle> raw, boolean required) {
         if (raw == null || raw.isEmpty()) {
-            throw new RuntimeException("请至少添加一辆事故车");
+            if (required) {
+                throw new RuntimeException("请至少添加一辆事故车");
+            }
+            return List.of();
         }
         List<DispatchAccidentVehicle> result = new ArrayList<>();
         Set<String> seen = new HashSet<>();
         for (DispatchAccidentVehicle in : raw) {
             if (in == null) {
-                throw new RuntimeException("事故车牌不能为空");
+                if (required) {
+                    throw new RuntimeException("事故车牌不能为空");
+                }
+                continue;
             }
             String plate = in.getPlateNo() == null ? "" : in.getPlateNo().trim();
             if (plate.isEmpty()) {
-                throw new RuntimeException("事故车牌不能为空");
+                if (required) {
+                    throw new RuntimeException("事故车牌不能为空");
+                }
+                continue;
             }
             String key = PlateNos.normalize(plate);
             if (!seen.add(key)) {
@@ -263,6 +319,9 @@ public class DispatchOrderService {
             }
             result.add(row);
         }
+        if (result.isEmpty() && required) {
+            throw new RuntimeException("请至少添加一辆事故车");
+        }
         return result;
     }
 
@@ -282,6 +341,50 @@ public class DispatchOrderService {
         order.setVehicleTypeName(first.getVehicleTypeName());
         order.setPartyName(first.getPartyName());
         order.setPartyPhone(first.getPartyPhone());
+    }
+
+    /**
+     * 在待派单、已派单、已接单时追加一辆事故车。不删除、不改写已有事故车。
+     */
+    @Transactional
+    public DispatchAccidentVehicle appendAccidentVehicle(Long orderId, DispatchAccidentVehicle input) {
+        DispatchOrder order = dispatchOrderMapper.findById(orderId);
+        if (order == null) {
+            throw new RuntimeException("工单不存在");
+        }
+        if (!"PENDING".equals(order.getStatus())
+                && !"DISPATCHED".equals(order.getStatus())
+                && !"ACCEPTED".equals(order.getStatus())) {
+            throw new RuntimeException("当前状态不可追加事故车");
+        }
+        List<DispatchAccidentVehicle> normalized = normalizeAndValidateAccidentVehicles(List.of(input), true);
+        DispatchAccidentVehicle row = normalized.get(0);
+        List<DispatchAccidentVehicle> existing = accidentVehicleMapper.findByOrderId(orderId);
+        if (existing == null) {
+            existing = List.of();
+        }
+        String key = PlateNos.normalize(row.getPlateNo());
+        for (DispatchAccidentVehicle av : existing) {
+            if (key.equals(PlateNos.normalize(av.getPlateNo()))) {
+                throw new RuntimeException("事故车牌重复");
+            }
+        }
+        int nextSort = 0;
+        for (DispatchAccidentVehicle av : existing) {
+            int sort = av.getSortOrder() == null ? 0 : av.getSortOrder();
+            if (sort + 1 > nextSort) {
+                nextSort = sort + 1;
+            }
+        }
+        row.setDispatchOrderId(orderId);
+        row.setSortOrder(nextSort);
+        row.setHandleStatus("PENDING");
+        accidentVehicleMapper.insert(row);
+        if (existing.isEmpty()) {
+            syncFirstAccidentVehicleToOrder(order, row);
+            dispatchOrderMapper.update(order);
+        }
+        return row;
     }
 
     void normalizePartyContact(DispatchOrder order) {
@@ -382,7 +485,7 @@ public class DispatchOrderService {
         if ("COMPLETED".equals(st) || "ABORTED".equals(st)) {
             throw new RuntimeException("当前状态不可派车");
         }
-        if (assignmentMapper.countByOrderIdAndVehicleId(orderId, vehicleId) > 0) {
+        if (assignmentMapper.countActiveByOrderIdAndVehicleId(orderId, vehicleId) > 0) {
             throw new RuntimeException("该车辆已派到本工单");
         }
         RescueVehicle vehicle = rescueVehicleService.requireAssignable(vehicleId);
@@ -419,6 +522,7 @@ public class DispatchOrderService {
         a.setStatus("ACCEPTED");
         a.setAcceptedAt(LocalDateTime.now());
         assignmentMapper.update(a);
+        dispatchOrderMapper.markAcceptedAt(orderId, a.getAcceptedAt());
         refreshOrderStatus(orderId);
     }
 
@@ -482,22 +586,89 @@ public class DispatchOrderService {
         assignmentMapper.update(a);
     }
 
-    /** PC：有活跃赋值则拒绝；否则若汇总已可完成则幂等。 */
+    /**
+     * PC：事故车必须都已拖离或免拖。然后收尾仍在进行中的派车，再把工单标为完成。
+     * 认领过事故车的派车记为已完成，一辆都没认领的记为无作业结束。
+     */
     @Transactional
     public void complete(Long orderId) {
         requireOrder(orderId);
         claimService.requireAllHandled(orderId);
+        settleIdleAssignments(orderId);
+        refreshOrderStatus(orderId);
+        DispatchOrder order = requireOrder(orderId);
+        if ("COMPLETED".equals(order.getStatus()) || "ABORTED".equals(order.getStatus())) {
+            return;
+        }
         List<DispatchVehicleAssignment> list = assignmentMapper.findByOrderId(orderId);
-        boolean anyActive = list.stream()
+        boolean anyActive = list != null && list.stream()
                 .anyMatch(a -> "DISPATCHED".equals(a.getStatus()) || "ACCEPTED".equals(a.getStatus()));
         if (anyActive) {
             throw new RuntimeException("仍有未完成的施救车辆，请等待各车完成或中止后再操作");
         }
-        boolean anyCompleted = list.stream().anyMatch(a -> "COMPLETED".equals(a.getStatus()));
-        if (!anyCompleted) {
-            throw new RuntimeException("当前状态不可完成");
+        order.setStatus("COMPLETED");
+        if (order.getCompletedAt() == null) {
+            order.setCompletedAt(LocalDateTime.now());
+        }
+        dispatchOrderMapper.update(order);
+    }
+
+    /**
+     * 事故车全部进入终态后收尾同单其他派车。
+     * 干过活的派车补成 COMPLETED；一辆都没认领的派车置为 CLOSED（无作业结束）。
+     * 记录一律保留，移动端进入只读。
+     */
+    @Transactional
+    public boolean settleIdleAssignments(Long orderId) {
+        if (orderId == null) {
+            return false;
+        }
+        // 没有事故车明细的历史工单不走无人作业收尾，避免把正常派车误关
+        List<DispatchAccidentVehicle> accidentVehicles = accidentVehicleMapper.findByOrderId(orderId);
+        if (accidentVehicles == null || accidentVehicles.isEmpty()) {
+            return false;
+        }
+        if (!claimService.allHandled(orderId)) {
+            return false;
+        }
+        List<DispatchVehicleAssignment> list = assignmentMapper.findByOrderId(orderId);
+        if (list == null || list.isEmpty()) {
+            refreshOrderStatus(orderId);
+            return false;
+        }
+        Set<Long> vehicleIds = new LinkedHashSet<>();
+        boolean changed = false;
+        for (DispatchVehicleAssignment a : list) {
+            if (a == null) {
+                continue;
+            }
+            if (!"DISPATCHED".equals(a.getStatus()) && !"ACCEPTED".equals(a.getStatus())) {
+                continue;
+            }
+            int claimed = claimService.claimedCount(orderId, a.getId());
+            if (claimed > 0) {
+                a.setStatus("COMPLETED");
+                if (a.getCompletedAt() == null) {
+                    a.setCompletedAt(LocalDateTime.now());
+                }
+                a.setEndReason(END_REASON_AUTO_COMPLETED);
+            } else {
+                a.setStatus(ASSIGNMENT_CLOSED);
+                a.setClosedAt(LocalDateTime.now());
+                a.setEndReason(END_REASON_NO_WORK);
+            }
+            assignmentMapper.update(a);
+            vehicleIds.add(a.getVehicleId());
+            changed = true;
+        }
+        if (!changed) {
+            return false;
         }
         refreshOrderStatus(orderId);
+        for (Long vehicleId : vehicleIds) {
+            releaseVehicleIfUnused(vehicleId);
+        }
+        return true;
     }
 
     /** 移动端：完成本人赋值。 */
@@ -505,7 +676,15 @@ public class DispatchOrderService {
     public void complete(Long orderId, Long rescuerId) {
         requireOrder(orderId);
         DispatchVehicleAssignment a = requireAssignmentForRescuer(orderId, rescuerId);
+        List<DispatchAccidentVehicle> accidentVehicles = accidentVehicleMapper.findByOrderId(orderId);
+        if (accidentVehicles == null || accidentVehicles.isEmpty()) {
+            throw new RuntimeException("请先补录事故车牌，处理完成后再结束任务");
+        }
         claimService.requireAllHandledBy(orderId, a.getId());
+        // 本单有事故车明细、但该派车一辆都没认领：不允许以 0 工作量完成，避免考核数据失真
+        if (claimService.claimedCount(orderId, a.getId()) == 0) {
+            throw new RuntimeException("你未认领本单事故车，无需完成；事故车全部处理完后系统会自动结束该任务");
+        }
         if ("ACCEPTED".equals(a.getStatus())) {
             if (a.getCheckedInAt() == null) {
                 throw new RuntimeException("请先签到再完成");
@@ -550,10 +729,17 @@ public class DispatchOrderService {
         DispatchOrder order = requireOrder(orderId);
         List<DispatchVehicleAssignment> list = assignmentMapper.findByOrderId(orderId);
         if (list == null || list.isEmpty()) {
-            order.setStatus("PENDING");
-            order.setVehicleId(null);
-            order.setRescuerId(null);
-            order.setCompletedAt(null);
+            if (claimService.allHandled(orderId)) {
+                order.setStatus("COMPLETED");
+                if (order.getCompletedAt() == null) {
+                    order.setCompletedAt(LocalDateTime.now());
+                }
+            } else {
+                order.setStatus("PENDING");
+                order.setVehicleId(null);
+                order.setRescuerId(null);
+                order.setCompletedAt(null);
+            }
             dispatchOrderMapper.update(order);
             return;
         }
@@ -571,6 +757,8 @@ public class DispatchOrderService {
                 allTerminal = false;
             } else if ("COMPLETED".equals(s)) {
                 anyCompleted = true;
+            } else if (ASSIGNMENT_CLOSED.equals(s)) {
+                // 无作业结束：已是终态，但不计入完成量
             } else if (!"REJECTED".equals(s) && !"ABORTED".equals(s)) {
                 allTerminal = false;
             }
@@ -595,18 +783,27 @@ public class DispatchOrderService {
                 order.setVehicleId(null);
                 order.setRescuerId(null);
             }
+        } else if (claimService.allHandled(orderId)) {
+            // 事故车都已免拖或拖离，但没有任何救援车认领过：直接结案，不再回待派单
+            order.setStatus("COMPLETED");
+            if (order.getCompletedAt() == null) {
+                order.setCompletedAt(LocalDateTime.now());
+            }
         } else {
-            // 全部终态但无完成，或仍有事故车未拖离/驶离 → 回 PENDING 可再派
+            // 派车都已结束，仍有事故车未处理：回待派单，可以再派
             order.setStatus("PENDING");
             order.setCompletedAt(null);
             order.setVehicleId(null);
             order.setRescuerId(null);
         }
-        // 兼容列：活跃赋值优先，否则第一行
+        // 兼容列：活跃赋值优先，其次真正干过活的已完成派车，最后第一行
         DispatchVehicleAssignment primary = list.stream()
                 .filter(a -> "DISPATCHED".equals(a.getStatus()) || "ACCEPTED".equals(a.getStatus()))
                 .findFirst()
-                .orElse(list.get(0));
+                .orElseGet(() -> list.stream()
+                        .filter(a -> "COMPLETED".equals(a.getStatus()))
+                        .findFirst()
+                        .orElse(list.get(0)));
         if (!"PENDING".equals(order.getStatus())) {
             order.setVehicleId(primary.getVehicleId());
             order.setRescuerId(primary.getRescuerId());
@@ -624,7 +821,8 @@ public class DispatchOrderService {
         if (rescuerId == null) {
             throw new RuntimeException("无权操作该工单");
         }
-        DispatchVehicleAssignment a = assignmentMapper.findByOrderIdAndRescuerId(orderId, rescuerId);
+        DispatchVehicleAssignment a = AssignmentSelector.current(
+                assignmentMapper.findAllByOrderIdAndRescuerId(orderId, rescuerId));
         if (a == null) {
             throw new RuntimeException("无权操作该工单");
         }
@@ -709,7 +907,8 @@ public class DispatchOrderService {
         if (order == null || rescuerId == null) {
             return;
         }
-        DispatchVehicleAssignment a = assignmentMapper.findByOrderIdAndRescuerId(order.getId(), rescuerId);
+        DispatchVehicleAssignment a = AssignmentSelector.current(
+                assignmentMapper.findAllByOrderIdAndRescuerId(order.getId(), rescuerId));
         if (a == null) {
             return;
         }

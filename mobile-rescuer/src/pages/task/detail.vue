@@ -49,11 +49,24 @@
           </view>
         </template>
       </template>
-      <view v-else class="line muted">暂无事故车</view>
+      <view v-else class="line muted">暂无事故车，请先补录车牌后再认领。接单和签到可以先做。</view>
+      <view v-if="canAppendPlate" class="append-box">
+        <input class="field-input" v-model="appendPlate" maxlength="20" placeholder="补录车牌（必填）" />
+        <input class="field-input" v-model="appendParty" maxlength="50" placeholder="当事人（选填）" />
+        <input class="field-input" v-model="appendPhone" maxlength="20" placeholder="手机号（选填）" />
+        <view class="btn-primary" @click="onAppendPlate">{{ appending ? '补录中…' : '补录车牌' }}</view>
+      </view>
       <view class="line muted" v-if="order.checkedInAt">
         已签到（{{ order.checkinMode }}）{{ order.checkedInAt }}
       </view>
       <view class="line muted" v-if="order.rejectReason">退单原因：{{ order.rejectReason }}</view>
+      <view class="line muted" v-if="assignmentEndReason">结束说明：{{ assignmentEndReason }}</view>
+    </view>
+
+    <view class="card closed-card" v-if="order.status === 'CLOSED'">
+      <view class="section-title">任务已结束（无作业）</view>
+      <view class="line">{{ assignmentEndReason || '本单事故车已全部由其他救援车处理，你无需再处理。' }}</view>
+      <view class="line muted">本次派车不计入处置完成量；现场资料如已上传，仍保留可查。</view>
     </view>
 
     <view class="card map-card">
@@ -69,7 +82,7 @@
       <view v-if="mapError" class="line error">{{ mapError }}</view>
     </view>
 
-    <view class="card" v-if="fieldRecord">
+    <view class="card" v-if="fieldRecord && order.status !== 'CLOSED'">
       <view class="section-title">现场摘要</view>
 
       <view v-if="sceneVehicles.length" class="scene-block">
@@ -148,6 +161,7 @@
         v-for="d in detains"
         :key="'detain-' + d.id"
         class="detain-item"
+        @click="goDetainDetail(d)"
       >
         <view class="detain-head">
           <text class="detain-no">{{ d.detainNo || '扣押编号未填' }}</text>
@@ -160,6 +174,7 @@
         <view class="line" v-if="d.inTime">入库时间：{{ formatTime(d.inTime) }}</view>
         <view class="line" v-if="d.outTime">出库时间：{{ formatTime(d.outTime) }}</view>
         <view class="line" v-if="d.remark">备注：{{ d.remark }}</view>
+        <view class="line detain-more">{{ order.status === 'ACCEPTED' ? '查看明细 / 编辑 ›' : '查看明细 ›' }}</view>
       </view>
     </view>
 
@@ -228,7 +243,7 @@
       <view class="btn-ghost" @click="goPark">入库登记</view>
       <view
         class="btn-primary"
-        :class="{ 'btn-disabled': !order.checkedInAt }"
+        :class="{ 'btn-disabled': !order.checkedInAt || !hasAccidentVehicleRows }"
         @click="onComplete"
       >
         完成工单
@@ -259,6 +274,7 @@ import {
   checkinTask,
   completeTask,
   claimAccidentVehicle,
+  appendAccidentVehicle,
   listMedia
 } from '../../api/rescuer'
 import { mediaUrl } from '../../utils/request'
@@ -310,11 +326,18 @@ const accidentVehicleRows = computed(() => {
 })
 
 const assignmentId = ref(null)
+const assignmentEndReason = ref('')
 const claiming = ref(null)
 
 const hasAccidentVehicleRows = computed(() => (order.value?.accidentVehicles || []).length > 0)
 
 const canClaim = computed(() => !!order.value?.checkedInAt && ['DISPATCHED', 'ACCEPTED'].includes(order.value?.status))
+
+const canAppendPlate = computed(() => ['DISPATCHED', 'ACCEPTED'].includes(order.value?.status))
+const appendPlate = ref('')
+const appendParty = ref('')
+const appendPhone = ref('')
+const appending = ref(false)
 
 const myAccidentVehicles = computed(() =>
   (order.value?.accidentVehicles || []).filter(
@@ -381,6 +404,32 @@ function formatTime(value) {
   return String(value).replace('T', ' ').slice(0, 19)
 }
 
+async function onAppendPlate() {
+  const plateNo = (appendPlate.value || '').trim()
+  if (!plateNo) {
+    uni.showToast({ title: '请填写车牌', icon: 'none' })
+    return
+  }
+  if (appending.value) return
+  appending.value = true
+  try {
+    await appendAccidentVehicle(id.value, {
+      plateNo,
+      partyName: (appendParty.value || '').trim() || null,
+      partyPhone: (appendPhone.value || '').trim() || null
+    })
+    appendPlate.value = ''
+    appendParty.value = ''
+    appendPhone.value = ''
+    uni.showToast({ title: '已补录', icon: 'success' })
+    await load()
+  } catch (e) {
+    uni.showToast({ title: (e && e.message) || '补录失败', icon: 'none' })
+  } finally {
+    appending.value = false
+  }
+}
+
 async function onClaim(av) {
   if (!canClaim.value) {
     uni.showToast({ title: '请先签到', icon: 'none' })
@@ -440,7 +489,8 @@ function statusText(s) {
     DISPATCHED: '已派单',
     ACCEPTED: '已接单',
     COMPLETED: '已完成',
-    ABORTED: '已中止'
+    ABORTED: '已中止',
+    CLOSED: '无作业结束'
   }
   return map[s] || s || '-'
 }
@@ -460,6 +510,7 @@ async function load({ silent = false } = {}) {
       evaluation.value = res.data?.evaluation || null
       assignedVehicle.value = res.data?.assignedVehicle || null
       assignmentId.value = res.data?.assignmentId ?? null
+      assignmentEndReason.value = res.data?.assignmentEndReason || ''
       pollHint.value = ''
       updateMapHint()
       await nextTick()
@@ -481,6 +532,7 @@ async function load({ silent = false } = {}) {
     evaluation.value = res.data?.evaluation || null
     assignedVehicle.value = res.data?.assignedVehicle || null
     assignmentId.value = res.data?.assignmentId ?? null
+    assignmentEndReason.value = res.data?.assignmentEndReason || ''
     const all = mediaRes.data || []
     damageMedias.value = all.filter((m) => m.bizType === 'DAMAGE')
     parkMedias.value = all.filter((m) => m.bizType === 'PARK')
@@ -797,14 +849,32 @@ async function tryAutoCheckin() {
 }
 
 function goScene() {
+  if (!hasAccidentVehicleRows.value) {
+    uni.showToast({ title: '请先补录事故车牌并认领', icon: 'none' })
+    return
+  }
   uni.navigateTo({ url: `/pages/task/scene?id=${id.value}` })
 }
 
 function goPark() {
+  if (!hasAccidentVehicleRows.value) {
+    uni.showToast({ title: '请先补录事故车牌并认领', icon: 'none' })
+    return
+  }
   uni.navigateTo({ url: `/pages/task/park?id=${id.value}` })
 }
 
+function goDetainDetail(d) {
+  if (!d || !d.id) return
+  const readonly = order.value?.status === 'ACCEPTED' ? '' : '&readonly=1'
+  uni.navigateTo({ url: `/pages/task/detain-detail?id=${d.id}&orderId=${id.value}${readonly}` })
+}
+
 async function onComplete() {
+  if (!hasAccidentVehicleRows.value) {
+    uni.showToast({ title: '请先补录事故车牌，处理完成后再结束任务', icon: 'none' })
+    return
+  }
   if (!order.value?.checkedInAt) {
     uni.showToast({ title: '请先签到', icon: 'none' })
     return
@@ -813,7 +883,7 @@ async function onComplete() {
     const res = await completeTask(id.value)
     const st = res?.data?.status || res?.status
     if (st && st !== 'COMPLETED') {
-      uni.showToast({ title: '本车已完成，整单尚有其他车辆未完成', icon: 'none', duration: 2500 })
+      uni.showToast({ title: '本车已完成，本单还有事故车未处理', icon: 'none', duration: 2500 })
     } else {
       uni.showToast({ title: '已完成', icon: 'success' })
     }
@@ -940,6 +1010,11 @@ async function onComplete() {
   background: #f7f9fc;
 }
 
+.detain-more {
+  color: #2979ff;
+  font-size: 24rpx;
+}
+
 .detain-item + .detain-item {
   margin-top: 16rpx;
 }
@@ -990,5 +1065,12 @@ async function onComplete() {
 .claim-btn {
   flex: 0 0 auto;
   margin: 0;
+}
+
+.append-box {
+  display: flex;
+  flex-direction: column;
+  gap: 12rpx;
+  margin-top: 16rpx;
 }
 </style>

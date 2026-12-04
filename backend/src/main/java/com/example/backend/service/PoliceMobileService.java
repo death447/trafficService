@@ -7,7 +7,9 @@ import com.example.backend.dto.RateTaskRequest;
 import com.example.backend.entity.DispatchMedia;
 import com.example.backend.entity.DispatchOrder;
 import com.example.backend.entity.DispatchOrderEvaluation;
+import com.example.backend.entity.DispatchVehicleAssignment;
 import com.example.backend.mapper.DispatchAccidentVehicleMapper;
+import com.example.backend.mapper.DispatchVehicleAssignmentMapper;
 import com.example.backend.mapper.DispatchFieldRecordMapper;
 import com.example.backend.mapper.DispatchMediaMapper;
 import com.example.backend.mapper.DispatchOrderEvaluationMapper;
@@ -17,6 +19,7 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
@@ -29,6 +32,8 @@ public class PoliceMobileService {
 
     @Autowired
     private DispatchOrderMapper dispatchOrderMapper;
+    @Autowired
+    private DispatchVehicleAssignmentMapper assignmentMapper;
     @Autowired
     private DispatchAccidentVehicleMapper accidentVehicleMapper;
     @Autowired
@@ -58,6 +63,7 @@ public class PoliceMobileService {
         }
         var accidentVehicles = accidentVehicleMapper.findByOrderId(id);
         order.setAccidentVehicles(accidentVehicles == null ? List.of() : accidentVehicles);
+        fillAcceptTime(order);
         PoliceTaskDetail detail = new PoliceTaskDetail();
         detail.setOrder(order);
         detail.setFieldRecord(fieldRecordMapper.findByOrderId(id));
@@ -110,6 +116,28 @@ public class PoliceMobileService {
             throw new RuntimeException("该工单已评价");
         }
         return row;
+    }
+
+    /** 工单列上的接单时间经常是空的，真实时间在派车记录里，取最早一次。 */
+    private void fillAcceptTime(DispatchOrder order) {
+        if (order.getAcceptedAt() != null) {
+            return;
+        }
+        List<DispatchVehicleAssignment> assignments = assignmentMapper.findByOrderId(order.getId());
+        if (assignments == null) {
+            return;
+        }
+        LocalDateTime earliest = null;
+        for (DispatchVehicleAssignment assignment : assignments) {
+            LocalDateTime at = assignment.getAcceptedAt();
+            if (at == null) {
+                continue;
+            }
+            if (earliest == null || at.isBefore(earliest)) {
+                earliest = at;
+            }
+        }
+        order.setAcceptedAt(earliest);
     }
 
     private boolean validScore(Integer score) {

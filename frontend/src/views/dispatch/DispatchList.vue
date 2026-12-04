@@ -61,7 +61,7 @@
         </thead>
         <tbody>
           <tr
-            v-for="row in orders"
+            v-for="row in displayRows"
             :key="row.id"
             class="clickable-row"
             @click="goDetail(row.id)"
@@ -74,12 +74,12 @@
               {{ row.accidentAddress || '—' }}
             </td>
             <td>{{ formatTime(row.dispatchedAt) }}</td>
-            <td>{{ row.rescuerName || row.rescuerId || '—' }}</td>
-            <td>{{ row.vehiclePlate || '—' }}</td>
-            <td>{{ row.partyName || '—' }}</td>
-            <td>{{ row.partyPhone || '—' }}</td>
-            <td>{{ row.plateNo || '—' }}</td>
-            <td>{{ row.vehicleTypeName || '—' }}</td>
+            <td><CellList :items="row.rescuerLabels" /></td>
+            <td><CellList :items="row.rescueVehicleLabels" /></td>
+            <td><CellList :items="row.partyNameLabels" /></td>
+            <td><CellList :items="row.partyPhoneLabels" /></td>
+            <td><CellList :items="row.accidentPlateLabels" /></td>
+            <td><CellList :items="row.accidentTypeLabels" /></td>
             <td>
               <span :class="['badge', statusBadgeClass(row.status)]">
                 {{ statusLabel(row.status) }}
@@ -154,10 +154,11 @@
 </template>
 
 <script setup>
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { listDispatches, completeDispatch, abortDispatch } from '../../api/dispatch'
 import PaginationBar from '../../components/PaginationBar.vue'
+import CellList from '../../components/CellList.vue'
 
 const router = useRouter()
 const orders = ref([])
@@ -178,11 +179,62 @@ const filters = reactive({
   accidentAddress: ''
 })
 
+// 一单可能有多辆事故车 / 多辆施救车：优先使用后端子表，旧数据回退到工单上的单值兼容列
+function toAccidentVehicles(row) {
+  const list = Array.isArray(row.accidentVehicles) ? row.accidentVehicles.filter(Boolean) : []
+  if (list.length) return list
+  if (row.plateNo || row.vehicleTypeName || row.partyName || row.partyPhone) {
+    return [{
+      plateNo: row.plateNo,
+      vehicleTypeName: row.vehicleTypeName,
+      partyName: row.partyName,
+      partyPhone: row.partyPhone
+    }]
+  }
+  return []
+}
+
+function toAssignments(row) {
+  const list = Array.isArray(row.assignments) ? row.assignments.filter(Boolean) : []
+  if (list.length) return list
+  if (row.vehiclePlate || row.rescuerName || row.rescuerId) {
+    return [{
+      vehiclePlate: row.vehiclePlate,
+      rescuerName: row.rescuerName,
+      rescuerId: row.rescuerId
+    }]
+  }
+  return []
+}
+
+function toLabels(list, pick) {
+  return list.map((item) => {
+    const value = pick(item)
+    return value === null || value === undefined || value === '' ? '—' : String(value)
+  })
+}
+
+const displayRows = computed(() => orders.value.map((row) => {
+  const accidentVehicles = toAccidentVehicles(row)
+  const assignments = toAssignments(row)
+  return {
+    ...row,
+    // 逐行展示，保持「车辆 ↔ 当事人 ↔ 联系方式」一一对应
+    accidentPlateLabels: toLabels(accidentVehicles, (v) => v.plateNo),
+    accidentTypeLabels: toLabels(accidentVehicles, (v) => v.vehicleTypeName),
+    partyNameLabels: toLabels(accidentVehicles, (v) => v.partyName),
+    partyPhoneLabels: toLabels(accidentVehicles, (v) => v.partyPhone),
+    rescuerLabels: toLabels(assignments, (a) => a.rescuerName || a.rescuerId),
+    rescueVehicleLabels: toLabels(assignments, (a) => a.vehiclePlate || a.vehicleId)
+  }
+}))
+
 const statusLabels = {
   PENDING: '待派单',
   DISPATCHED: '已派单',
   ACCEPTED: '已接单',
   COMPLETED: '已完成',
+  CLOSED: '无作业结束',
   ABORTED: '已中止'
 }
 

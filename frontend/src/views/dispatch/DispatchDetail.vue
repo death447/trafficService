@@ -29,6 +29,9 @@
               <div class="span-2">
                 <span class="label">事故地点</span>
                 <strong>{{ order.accidentAddress || '—' }}</strong>
+                <p v-if="order.accidentAddress && !hasCoords" class="locate-hint">
+                  地点未能定位，施救员需手动签到。
+                </p>
               </div>
               <div>
                 <span class="label">经度</span>
@@ -52,7 +55,7 @@
                     · {{ av.partyPhone || '—' }}
                   </li>
                 </ul>
-                <strong v-else>—</strong>
+                <strong v-else>尚未登记事故车</strong>
               </div>
               <div v-if="displayAccidentVehicles.length" class="span-2">
                 <span class="label">
@@ -130,6 +133,7 @@
                     {{ a.vehiclePlate || a.vehicleId }}
                     · {{ a.rescuerName || a.rescuerId || '—' }}
                     · {{ assignmentStatusLabel(a.status) }}
+                    <span v-if="a.endReason" class="muted">（{{ a.endReason }}）</span>
                   </li>
                 </ul>
               </div>
@@ -247,7 +251,43 @@
           <template
             v-if="order.status === 'PENDING' || order.status === 'DISPATCHED' || order.status === 'ACCEPTED'"
           >
-            <div v-if="order.status === 'PENDING'" class="panel edit-panel">
+            <div class="panel edit-panel">
+              <h2 class="section-title">补录事故车牌</h2>
+              <p class="hint-inline">
+                只追加新车牌，不改已有事故车。认领、现场采集和入库需要车牌；接单和签到不需要。
+              </p>
+              <div class="accident-edit">
+                <div class="accident-edit-row">
+                  <label>
+                    车牌号码
+                    <input v-model.trim="appendForm.plateNo" placeholder="必填" maxlength="20" />
+                  </label>
+                  <label>
+                    车型
+                    <select v-model="appendForm.vehicleTypeId">
+                      <option value="">不选择</option>
+                      <option v-for="t in vehicleTypes" :key="t.id" :value="String(t.id)">
+                        {{ t.name }}
+                      </option>
+                    </select>
+                  </label>
+                  <label>
+                    事故当事人
+                    <input v-model.trim="appendForm.partyName" placeholder="选填" maxlength="50" />
+                  </label>
+                  <label>
+                    手机号码
+                    <input v-model.trim="appendForm.partyPhone" placeholder="选填" maxlength="20" />
+                  </label>
+                  <button type="button" :disabled="appending" @click="onAppendAccidentVehicle">
+                    {{ appending ? '补录中…' : '补录' }}
+                  </button>
+                </div>
+              </div>
+              <p v-if="appendError" class="error">{{ appendError }}</p>
+            </div>
+
+            <div v-if="replaceEditorVisible" class="panel edit-panel">
               <h2 class="section-title">事故车辆</h2>
               <div class="accident-edit">
                 <div
@@ -365,13 +405,7 @@
                   :disabled="!selectedVehicleId || assigning"
                   @click="onAssign"
                 >
-                  {{
-                    assigning
-                      ? '派单中…'
-                      : order.status === 'PENDING'
-                        ? '确认派单'
-                        : '加派车辆'
-                  }}
+                  {{ assignButtonLabel }}
                 </button>
               </div>
               <p v-if="actionError" class="error">{{ actionError }}</p>
@@ -384,14 +418,12 @@
             class="panel action-panel"
           >
             <h2 class="section-title">工单操作</h2>
-            <p class="muted">
-              {{ order.status === 'ACCEPTED' ? '工单已接单，可标记完成或中止。' : '工单已派单，可标记完成或中止。' }}
-            </p>
+            <p class="muted">{{ dispatcherCompleteHint }}</p>
             <div class="action-buttons">
               <button
                 v-auth="'dispatch:complete'"
                 type="button"
-                :disabled="!!acting"
+                :disabled="!!acting || !dispatcherCompleteReady"
                 @click="onComplete"
               >
                 {{ acting === 'complete' ? '提交中…' : '完成' }}
@@ -425,6 +457,10 @@
           <div v-if="order.status === 'PENDING'" class="panel map-panel">
             <h2 class="section-title">事故位置</h2>
             <div v-if="canShowMap" ref="mapEl" class="map-box" />
+            <div v-else-if="canPickLocation" class="map-wrap">
+              <p class="locate-hint">在地图上点击可补上坐标。</p>
+              <div ref="pickMapEl" class="map-box" />
+            </div>
             <div v-else class="map-placeholder">
               <p v-if="!hasCoords">工单缺少坐标，无法在地图上展示事故点。</p>
               <p v-else-if="!amapReady">未配置 VITE_AMAP_KEY，地图不可用；请从左侧列表派单。</p>
@@ -436,6 +472,10 @@
           <div v-else class="panel map-panel track-map-panel">
             <h2 class="section-title">位置跟踪</h2>
             <div v-if="canShowMap" ref="trackMapEl" class="map-box" />
+            <div v-else-if="canPickLocation" class="map-wrap">
+              <p class="locate-hint">在地图上点击可补上坐标。</p>
+              <div ref="pickMapEl" class="map-box" />
+            </div>
             <div v-else class="map-placeholder">
               <p v-if="!hasCoords">工单缺少坐标，无法在地图上展示。</p>
               <p v-else-if="!amapReady">未配置 VITE_AMAP_KEY，地图不可用。</p>
@@ -548,6 +588,8 @@ import { useRoute } from 'vue-router'
 import {
   getDispatch,
   updateDispatch,
+  updateDispatchLocation,
+  appendAccidentVehicle,
   assignDispatch,
   completeDispatch,
   abortDispatch,
@@ -557,7 +599,7 @@ import {
 } from '../../api/dispatch'
 import { nearbyVehicles, listVehicles, getVehicle } from '../../api/vehicle'
 import { listEnabledVehicleTypes } from '../../api/vehicleType'
-import { hasAmapKey, loadAmap, createVehicleMapIcon } from '../../utils/amap'
+import { hasAmapKey, loadAmap, createPickerMap, createVehicleMapIcon } from '../../utils/amap'
 
 const route = useRoute()
 const id = computed(() => route.params.id)
@@ -584,6 +626,14 @@ const vehicleTypes = ref([])
 const editAccidentVehicles = reactive([])
 const savingEdit = ref(false)
 const editError = ref('')
+const appending = ref(false)
+const appendError = ref('')
+const appendForm = reactive({
+  plateNo: '',
+  vehicleTypeId: '',
+  partyName: '',
+  partyPhone: ''
+})
 const previewSrc = ref('')
 const claimSelection = reactive({})
 const claimError = ref('')
@@ -679,12 +729,15 @@ const vehicleSections = computed(() => [
 
 const mapEl = ref(null)
 const trackMapEl = ref(null)
+const pickMapEl = ref(null)
 const trackHint = ref('')
 const trackPollHint = ref('')
 const trackedVehicle = ref(null) // { id, plateNo, longitude, latitude, ... }
 const amapReady = hasAmapKey()
 const mapError = ref('')
 let mapInstance = null
+let pickMap = null
+let savingLocation = false
 let nearbyPollTimer = null
 let trackPollTimer = null
 let vehicleMarkers = []
@@ -699,6 +752,7 @@ const statusLabels = {
   DISPATCHED: '已派单',
   ACCEPTED: '已接单',
   COMPLETED: '已完成',
+  CLOSED: '无作业结束',
   ABORTED: '已中止'
 }
 
@@ -714,6 +768,11 @@ const hasCoords = computed(() => {
 })
 
 const canShowMap = computed(() => amapReady && hasCoords.value)
+const canPickLocation = computed(() =>
+  amapReady &&
+  !hasCoords.value &&
+  ['PENDING', 'DISPATCHED', 'ACCEPTED'].includes(order.value?.status)
+)
 
 function statusLabel(status) {
   return statusLabels[status] || status || '—'
@@ -758,6 +817,41 @@ function claimActionable(av) {
   if (av.handleStatus === 'HANDLING') return true
   return av.handleStatus === 'PENDING' && !av.handleAssignmentId
 }
+
+/** 已有认领或终态事故车时，整单替换会删掉这些记录，只保留补录。 */
+const replaceEditorVisible = computed(() => {
+  if (order.value?.status !== 'PENDING') return false
+  return !(order.value.accidentVehicles || []).some((av) =>
+    av?.handleAssignmentId != null || (av?.handleStatus && av.handleStatus !== 'PENDING')
+  )
+})
+
+const assignButtonLabel = computed(() => {
+  if (assigning.value) return '派单中…'
+  return (order.value?.assignments || []).length ? '加派车辆' : '确认派单'
+})
+
+const dispatcherCompleteReady = computed(() => {
+  const rows = order.value?.accidentVehicles || []
+  return rows.length > 0 && rows.every((av) => av.handleStatus === 'DONE' || av.handleStatus === 'SELF_LEFT')
+})
+
+const dispatcherCompleteHint = computed(() => {
+  const rows = order.value?.accidentVehicles || []
+  if (!rows.length) {
+    return '尚未登记事故车。要拖走的车入库到停车场前不能标记完成；现场没有事故车时请中止。'
+  }
+  if (!dispatcherCompleteReady.value) {
+    const pending = rows.filter((av) => !av.handleStatus || av.handleStatus === 'PENDING').length
+    const handling = rows.filter((av) => av.handleStatus === 'HANDLING').length
+    const parts = []
+    if (pending) parts.push(`${pending} 辆未认领`)
+    if (handling) parts.push(`${handling} 辆处理中`)
+    const left = parts.length ? parts.join('、') : '事故车尚未处理完'
+    return `还有 ${left}。要拖走的车需入库到停车场；车主开走可免拖。不再继续施救时请中止。`
+  }
+  return '要拖走的车已入库到停车场，免拖的车不再进场。完成将收尾尚未结束的派车：认领过的记为已完成，未认领的记为无作业结束。'
+})
 
 /** 中止/已完成工单只读，看板不出写操作（避免对终态工单发起写入）。 */
 const claimBoardEditable = computed(() =>
@@ -895,6 +989,35 @@ function syncEditForm() {
   }
   if (editAccidentVehicles.length === 0) {
     editAccidentVehicles.push(emptyEditAccidentVehicle())
+  }
+}
+
+async function onAppendAccidentVehicle() {
+  if (!order.value) return
+  const plateNo = (appendForm.plateNo || '').trim()
+  if (!plateNo) {
+    appendError.value = '请填写车牌'
+    return
+  }
+  appending.value = true
+  appendError.value = ''
+  try {
+    const res = await appendAccidentVehicle(order.value.id, {
+      plateNo,
+      vehicleTypeId: appendForm.vehicleTypeId ? Number(appendForm.vehicleTypeId) : null,
+      partyName: (appendForm.partyName || '').trim() || null,
+      partyPhone: (appendForm.partyPhone || '').trim() || null
+    })
+    order.value = res.data
+    appendForm.plateNo = ''
+    appendForm.vehicleTypeId = ''
+    appendForm.partyName = ''
+    appendForm.partyPhone = ''
+    syncEditForm()
+  } catch (e) {
+    appendError.value = e.response?.data?.message || e.message || '补录失败'
+  } finally {
+    appending.value = false
   }
 }
 
@@ -1193,6 +1316,46 @@ function destroyMap() {
     mapInstance.destroy()
   }
   mapInstance = null
+  if (pickMap && typeof pickMap.destroy === 'function') {
+    pickMap.destroy()
+  }
+  pickMap = null
+}
+
+async function initPickMap() {
+  if (!canPickLocation.value || pickMap) return
+  await nextTick()
+  if (!pickMapEl.value) return
+  try {
+    pickMap = await createPickerMap(pickMapEl.value, {
+      onPicked({ lng, lat }) {
+        savePickedLocation(lng, lat)
+      }
+    })
+  } catch (e) {
+    mapError.value = e.message || '地图加载失败'
+  }
+}
+
+async function savePickedLocation(lng, lat) {
+  if (!order.value || savingLocation) return
+  savingLocation = true
+  mapError.value = ''
+  try {
+    const res = await updateDispatchLocation(order.value.id, { longitude: lng, latitude: lat })
+    order.value = res.data
+    destroyMap()
+    await nextTick()
+    if (order.value?.status === 'PENDING') {
+      await initMap()
+    } else {
+      await initTrackMap()
+    }
+  } catch (e) {
+    mapError.value = e.response?.data?.message || e.message || '事故坐标保存失败'
+  } finally {
+    savingLocation = false
+  }
 }
 
 async function onAssign() {
@@ -1279,6 +1442,7 @@ watch(
       await initTrackMap()
       startTrackPoll()
     }
+    await initPickMap()
   }
 )
 
@@ -1313,6 +1477,7 @@ watch(
       await initTrackMap()
       startTrackPoll()
     }
+    await initPickMap()
   }
 )
 
@@ -1332,6 +1497,12 @@ onBeforeUnmount(() => {
 .loading-text {
   color: var(--text-secondary);
   font-size: 0.875rem;
+}
+
+.locate-hint {
+  margin: 0.45rem 0 0;
+  color: #8a6a12;
+  font-size: 0.85rem;
 }
 
 .detail-layout {

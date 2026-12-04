@@ -159,8 +159,11 @@ CREATE TABLE `dispatch_vehicle_assignment` (
   `completed_at` DATETIME DEFAULT NULL,
   `create_time` DATETIME DEFAULT CURRENT_TIMESTAMP,
   `update_time` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  `active_vehicle_id` BIGINT GENERATED ALWAYS AS (
+    CASE WHEN `status` IN ('DISPATCHED', 'ACCEPTED') THEN `vehicle_id` ELSE NULL END
+  ) STORED COMMENT '进行中派车才参与唯一约束，终态记录为空',
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_order_vehicle` (`dispatch_order_id`, `vehicle_id`),
+  UNIQUE KEY `uk_order_active_vehicle` (`dispatch_order_id`, `active_vehicle_id`),
   KEY `idx_rescuer_status` (`rescuer_id`, `status`),
   KEY `idx_vehicle_status` (`vehicle_id`, `status`),
   KEY `idx_order_id` (`dispatch_order_id`)

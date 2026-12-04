@@ -17,7 +17,7 @@
         <div class="form-col">
           <div class="accident-vehicles">
             <div class="accident-vehicles-head">
-              <span class="accident-vehicles-title">事故车辆（至少 1 辆，车牌必填）</span>
+              <span class="accident-vehicles-title">事故车辆</span>
               <button type="button" class="secondary small" @click="addAccidentVehicle">添加车辆</button>
             </div>
             <div
@@ -27,7 +27,7 @@
             >
               <label>
                 车牌号码
-                <input v-model.trim="av.plateNo" required placeholder="必填" maxlength="20" />
+                <input v-model.trim="av.plateNo" placeholder="选填" maxlength="20" />
               </label>
               <label>
                 车型
@@ -57,13 +57,14 @@
             </div>
           </div>
           <label>
-            事故地点
+            <span class="field-name">事故地点<span class="req" aria-hidden="true">*</span></span>
             <input
               ref="searchInput"
               v-model.trim="form.accidentAddress"
               required
-              placeholder="输入地点后回车定位，或从下拉选点 / 点击地图"
+              placeholder="输入地点后失焦或回车定位，也可从下拉选点 / 点击地图"
               @keydown.enter.prevent="onAddressEnter"
+              @blur="onAddressBlur"
             />
           </label>
           <label>
@@ -110,7 +111,7 @@
           </label>
           <label>
             施救原因
-            <textarea v-model.trim="form.rescueReason" rows="4" required placeholder="简要描述事故原因" />
+            <textarea v-model.trim="form.rescueReason" rows="4" placeholder="选填，简要描述事故原因" />
           </label>
 
           <p v-if="formError" class="error">{{ formError }}</p>
@@ -123,7 +124,7 @@
         <div class="map-col">
           <div v-if="amapReady" class="map-wrap">
             <p class="map-hint">
-              输入地址回车或地图选点定位事故；定位后地图会标注附近可派车辆，点击标记可多选/取消
+              输入地点后失焦或回车即可定位，也可以从下拉选点或点击地图。定位后地图会标注附近可派车辆，点击标记可多选/取消
             </p>
             <div ref="mapEl" class="map-box" />
           </div>
@@ -161,6 +162,8 @@ const nearbyStale = ref([])
 let mapInstance = null
 let vehicleMarkers = []
 let districtHandles = null
+let lastGeocodedAddress = ''
+let locating = null
 
 const form = reactive({
   rescueReason: '',
@@ -400,12 +403,18 @@ async function loadLookups() {
   }
 }
 
+let mapInitPromise = null
 async function initMap() {
   if (!amapReady || !mapEl.value) return
+  if (mapInstance) return
+  if (mapInitPromise) return mapInitPromise
+  mapInitPromise = (async () => {
   try {
     mapInstance = await createPickerMap(mapEl.value, {
       searchInput: searchInput.value,
       onPicked({ lng, lat, address }) {
+        const nextAddress = (address || form.accidentAddress || '').trim()
+        lastGeocodedAddress = nextAddress
         form.longitude = String(lng)
         form.latitude = String(lat)
         if (address) form.accidentAddress = address
@@ -417,58 +426,106 @@ async function initMap() {
   } catch (e) {
     mapError.value = e.message || '地图加载失败'
   }
+  })()
+  try {
+    await mapInitPromise
+  } finally {
+    mapInitPromise = null
+  }
 }
 
-async function onAddressEnter() {
-  mapError.value = ''
-  if (!mapInstance?.geocodeAddress) {
-    mapError.value = amapReady ? '地图尚未就绪' : '未配置地图 Key，无法定位'
-    return
-  }
+function hasFormCoords() {
+  const lng = Number(form.longitude)
+  const lat = Number(form.latitude)
+  return form.longitude !== '' && form.latitude !== '' && !Number.isNaN(lng) && !Number.isNaN(lat)
+}
+
+async function locateAddress() {
+  const address = (form.accidentAddress || '').trim()
+  if (!address) return false
+  if (hasFormCoords() && address === lastGeocodedAddress) return true
+  if (locating) return locating
+  locating = (async () => {
+    mapError.value = ''
+    if (!amapReady) {
+      mapError.value = '未配置地图 Key，无法定位'
+      return false
+    }
+    if (!mapInstance?.geocodeAddress) {
+      await initMap()
+    }
+    if (!mapInstance?.geocodeAddress) {
+      mapError.value = '地图尚未就绪'
+      return false
+    }
+    try {
+      await mapInstance.geocodeAddress(address)
+      await refreshNearby()
+      return hasFormCoords()
+    } catch (e) {
+      form.longitude = ''
+      form.latitude = ''
+      lastGeocodedAddress = ''
+      mapError.value = e.message || '地点解析失败'
+      return false
+    }
+  })()
   try {
-    await mapInstance.geocodeAddress(form.accidentAddress)
-    await refreshNearby()
-  } catch (e) {
-    mapError.value = e.message || '地点解析失败'
+    return await locating
+  } finally {
+    locating = null
   }
 }
+
+function onAddressEnter() {
+  locateAddress()
+}
+
+function onAddressBlur() {
+  const address = (form.accidentAddress || '').trim()
+  if (!address || address === lastGeocodedAddress) return
+  locateAddress()
+}
+
+watch(() => form.accidentAddress, (value) => {
+  if ((value || '').trim() !== lastGeocodedAddress) {
+    form.longitude = ''
+    form.latitude = ''
+  }
+})
 
 async function onSubmit() {
   formError.value = ''
-  const lng = Number(form.longitude)
-  const lat = Number(form.latitude)
-  if (
-    form.longitude === '' ||
-    form.latitude === '' ||
-    Number.isNaN(lng) ||
-    Number.isNaN(lat)
-  ) {
-    formError.value = '请通过地图选点或输入事故地点后回车定位'
+  const address = (form.accidentAddress || '').trim()
+  if (!address) {
+    formError.value = '请填写事故地点'
     return
   }
   if (userStore.userId == null) {
     formError.value = '未获取到当前登录用户，请重新登录'
     return
   }
-  const vehiclesPayload = accidentVehicles
-    .map((av) => ({
-      plateNo: (av.plateNo || '').trim(),
-      vehicleTypeId: av.vehicleTypeId ? Number(av.vehicleTypeId) : null,
-      partyName: (av.partyName || '').trim() || null,
-      partyPhone: (av.partyPhone || '').trim() || null
-    }))
-    .filter((av) => av.plateNo)
-  if (vehiclesPayload.length === 0) {
-    formError.value = '请至少添加一辆事故车并填写车牌'
-    return
-  }
   saving.value = true
   try {
+    if (!hasFormCoords()) {
+      await locateAddress()
+    }
+    const lng = Number(form.longitude)
+    const lat = Number(form.latitude)
+    const hasCoords = hasFormCoords()
+    const vehiclesPayload = accidentVehicles
+      .map((av) => ({
+        plateNo: (av.plateNo || '').trim(),
+        vehicleTypeId: av.vehicleTypeId ? Number(av.vehicleTypeId) : null,
+        partyName: (av.partyName || '').trim() || null,
+        partyPhone: (av.partyPhone || '').trim() || null
+      }))
+      .filter((av) => av.plateNo)
     const res = await createDispatch({
-      rescueReason: form.rescueReason,
-      accidentAddress: form.accidentAddress,
-      longitude: lng,
-      latitude: lat,
+      rescueReason: form.rescueReason || null,
+      accidentAddress: address,
+      longitude: hasCoords ? lng : null,
+      latitude: hasCoords ? lat : null,
       dispatcherId: userStore.userId,
       vehicleIds: selectedVehicleIds.value
         .map((id) => Number(id))
@@ -565,6 +622,18 @@ onBeforeUnmount(() => {
   font-size: 0.85rem;
   color: var(--text-secondary);
   font-weight: 600;
+}
+
+.field-name {
+  display: inline-flex;
+  align-items: center;
+}
+
+.req {
+  margin-left: 0.15rem;
+  color: #e03131;
+  font-weight: 700;
+  line-height: 1;
 }
 
 .accident-vehicle-row {

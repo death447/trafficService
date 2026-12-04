@@ -44,7 +44,11 @@
       </view>
     </view>
 
-    <view class="card">
+    <view v-if="blockMessage" class="card">
+      <view class="line">{{ blockMessage }}</view>
+    </view>
+
+    <view v-else class="card">
       <view class="field">
         <view class="field-label">现场备注</view>
         <textarea class="field-input area" v-model="sceneRemark" placeholder="整单共用的现场备注" />
@@ -65,6 +69,7 @@ import { chooseImage } from '../../utils/chooseImage.js'
 
 const id = ref(null)
 const vehicles = ref([])
+const blockMessage = ref('')
 const sceneRemark = ref('')
 const vehicleTypes = ref([])
 const typeNames = computed(() => vehicleTypes.value.map((t) => t.name))
@@ -103,6 +108,7 @@ async function load() {
     const mine = accidentVehicles.filter(
       (av) => av.handleAssignmentId != null && av.handleAssignmentId === (data.assignmentId ?? null)
     )
+    blockMessage.value = ''
     if (mine.length) {
       vehicles.value = mine.map((av, i) => {
         const row = sceneVehicles.find((r) => r.accidentVehicleId === av.id)
@@ -121,19 +127,10 @@ async function load() {
       })
     } else if (accidentVehicles.length) {
       vehicles.value = []
-      uni.showToast({ title: '请先认领事故车', icon: 'none' })
+      blockMessage.value = '请先认领事故车'
     } else {
-      vehicles.value = [
-        {
-          key: 'single',
-          accidentVehicleId: null,
-          uploading: false,
-          plateNo: fr?.plateNo || '',
-          vehicleType: fr?.vehicleType || '',
-          damageDesc: fr?.damageDesc || '',
-          medias: damageMedias.filter((m) => !m.accidentVehicleId)
-        }
-      ]
+      vehicles.value = []
+      blockMessage.value = '请先在任务详情补录事故车牌，认领后再采集。'
     }
   } catch (_) {}
 }

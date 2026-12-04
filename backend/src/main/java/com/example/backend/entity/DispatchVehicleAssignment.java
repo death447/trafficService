@@ -21,6 +21,10 @@ public class DispatchVehicleAssignment {
     private String checkinRemark;
     private String rejectReason;
     private LocalDateTime completedAt;
+    /** 无作业结束时间；与 completed_at 区分，CLOSED 的派车不计完成量 */
+    private LocalDateTime closedAt;
+    /** 结束原因：无作业结束 / 系统自动完成 */
+    private String endReason;
     private LocalDateTime createTime;
     private LocalDateTime updateTime;
 
