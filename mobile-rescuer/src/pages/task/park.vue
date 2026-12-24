@@ -111,7 +111,7 @@
           <BrandPicker v-model="form.brandModel" :brands="brands" placeholder="请选择或填写厂牌型号" />
         </view>
         <view class="field">
-          <view class="field-label">车辆类型</view>
+          <view class="field-label">车辆类型 *</view>
           <picker mode="selector" :range="typeNames" @change="onTypePick">
             <view class="field-input picker-value" :class="{ placeholder: !form.vehicleType }">
               {{ form.vehicleType || '请选择车辆类型' }}
@@ -119,7 +119,7 @@
           </picker>
         </view>
         <view class="field">
-          <view class="field-label">车辆颜色</view>
+          <view class="field-label">车辆颜色 *</view>
           <picker mode="selector" :range="colorNames" @change="onColorPick">
             <view class="field-input picker-value" :class="{ placeholder: !form.vehicleColor }">
               {{ form.vehicleColor || '请选择车辆颜色' }}
@@ -149,7 +149,7 @@
 
       <view v-show="step === 2" class="card">
         <view class="field">
-          <view class="field-label">扣押部门</view>
+          <view class="field-label">扣押部门 *</view>
           <picker
             mode="selector"
             :range="detainDeptNames"
@@ -179,7 +179,7 @@
           </view>
         </view>
         <view class="field">
-          <view class="field-label">施救方式</view>
+          <view class="field-label">施救方式 *</view>
           <picker
             mode="selector"
             :range="rescueMethodNames"
@@ -197,7 +197,7 @@
           <input class="field-input" v-model="form.rescueTime" placeholder="yyyy-MM-dd HH:mm:ss" />
         </view>
         <view class="field">
-          <view class="field-label">施救地点</view>
+          <view class="field-label">施救地点 *</view>
           <view class="loc-row">
             <input class="field-input loc-input" v-model="form.rescueAddress" placeholder="请填写施救地址" />
             <view class="loc-btn" @click="fillLocation">定位</view>
@@ -243,7 +243,7 @@
           </picker>
         </view>
         <view class="field">
-          <view class="field-label">停放区域</view>
+          <view class="field-label">停放区域 *</view>
           <picker
             mode="selector"
             :range="areaNames"
@@ -338,6 +338,7 @@ import { requirePageAccess } from '../../utils/guard.js'
 import { chooseImage } from '../../utils/chooseImage.js'
 import BrandPicker from '../../components/BrandPicker.vue'
 import { getCurrentFix } from '../../utils/locateCurrent.js'
+import { missingCheckinField } from '../../utils/checkinRequired.js'
 
 const reasons = [
   { label: '事故', value: 'ACCIDENT' },
@@ -780,10 +781,30 @@ function onPrimary() {
       uni.showToast({ title: '请填写扣押编码和车牌', icon: 'none' })
       return
     }
+    if (!String(form.vehicleType || '').trim()) {
+      uni.showToast({ title: '请选择车辆类型', icon: 'none' })
+      return
+    }
+    if (!String(form.vehicleColor || '').trim()) {
+      uni.showToast({ title: '请选择车辆颜色', icon: 'none' })
+      return
+    }
     step.value = 2
     return
   }
   if (step.value === 2) {
+    if (!String(form.detainDept || '').trim()) {
+      uni.showToast({ title: '请选择扣押部门', icon: 'none' })
+      return
+    }
+    if (!String(form.rescueMethod || '').trim()) {
+      uni.showToast({ title: '请选择施救方式', icon: 'none' })
+      return
+    }
+    if (!String(form.rescueAddress || '').trim()) {
+      uni.showToast({ title: '请填写施救地点', icon: 'none' })
+      return
+    }
     step.value = 3
     return
   }
@@ -806,6 +827,11 @@ async function onSubmit() {
   const lotId = Number(form.parkingLotId)
   if (!detainNo || !plate || !Number.isFinite(lotId) || !lotId) {
     uni.showToast({ title: '请填写扣押编码、车牌并选择停车场', icon: 'none' })
+    return
+  }
+  const missing = missingCheckinField(form)
+  if (missing) {
+    uni.showToast({ title: missing, icon: 'none' })
     return
   }
   const body = { plateNo: plate, parkingLotId: lotId }

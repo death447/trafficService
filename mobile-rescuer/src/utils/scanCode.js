@@ -25,7 +25,7 @@ function scanQrCodeLegacy() {
     // #ifndef H5
     uni.scanCode({
       onlyFromCamera: false,
-      scanType: ['qrCode'],
+      scanType: ['qrCode', 'barCode'],
       success: (res) => {
         const text = (res.result || '').trim()
         if (text) resolve(text)

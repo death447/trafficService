@@ -3,6 +3,7 @@ package com.example.backend.service;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.nio.file.Files;
@@ -66,5 +67,21 @@ class LocalFileStorageServiceTest {
         assertTrue(Files.exists(tmp.resolve(dest2)));
         assertArrayEquals(bytes1, Files.readAllBytes(tmp.resolve(dest1)));
         assertArrayEquals(bytes2, Files.readAllBytes(tmp.resolve(dest2)));
+    }
+
+    @Test
+    void storeDetainMediaConvertsHeicToJpeg() throws Exception {
+        byte[] heic = Files.readAllBytes(Path.of("src/test/resources/sample.heic"));
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "IMG_0001.HEIC", "image/heic", heic);
+
+        String stored = storage.storeDetainMedia(91L, file);
+
+        assertTrue(stored.startsWith("detain/91/"));
+        assertTrue(stored.endsWith(".jpg"));
+        byte[] saved = Files.readAllBytes(tmp.resolve(stored));
+        assertTrue(saved.length > 3);
+        assertEquals((byte) 0xFF, saved[0]);
+        assertEquals((byte) 0xD8, saved[1]);
     }
 }

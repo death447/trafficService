@@ -22,17 +22,16 @@
     <view v-if="mode === 'exit'" class="muted hint">未出场车辆，点进详情办理出库</view>
 
     <view class="card filters">
-      <input
-        class="field-input"
-        v-model="keyword"
-        placeholder="入场编号、车牌号或扣押编号"
-        confirm-type="search"
-        @confirm="onConfirmKeyword"
-      />
-      <view class="filter-row">
-        <input class="field-input grow" v-model="rescuerName" placeholder="施救人员" confirm-type="search" @confirm="onQuery" />
-        <view class="query plain" @click="goScan">扫码</view>
-        <view class="query" @click="onQuery">查询</view>
+      <view class="search-bar">
+        <input
+          class="field-input search-input"
+          v-model="keyword"
+          placeholder="入场编号、车牌号或扣押编号"
+          confirm-type="search"
+          @confirm="onConfirmKeyword"
+        />
+        <view class="scan-btn" @click="goScan">扫码</view>
+        <view class="query-btn" @click="onQuery">查询</view>
       </view>
     </view>
 
@@ -68,7 +67,6 @@ const props = defineProps({
 const PAGE_SIZE = 10
 
 const keyword = ref('')
-const rescuerName = ref('')
 const statusIndex = ref(0)
 
 watch(() => props.mode, (value) => {
@@ -117,9 +115,7 @@ async function load(append = false) {
     const status = statusValues[statusIndex.value]
     if (status) params.status = status
     const word = normalizeHangtagText(keyword.value)
-    const rescuer = String(rescuerName.value || '').trim()
     if (word) params.keyword = word
-    if (rescuer) params.rescuerName = rescuer
     const res = await listDetains(params)
     const rows = res.data?.list || []
     total.value = res.data?.total ?? 0
@@ -223,30 +219,38 @@ onUnmounted(() => {
   display: block;
   margin: 0 8rpx 16rpx;
 }
-.filters .field-input {
-  margin-bottom: 16rpx;
-}
-.filter-row {
+.search-bar {
   display: flex;
+  align-items: stretch;
   gap: 12rpx;
-  align-items: center;
 }
-.filter-row .grow {
+.search-input {
   flex: 1;
+  width: auto;
+  min-width: 0;
   margin-bottom: 0;
 }
-.query {
+.scan-btn,
+.query-btn {
   flex: none;
-  background: #2979ff;
-  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 112rpx;
+  padding: 0 22rpx;
   border-radius: 12rpx;
-  padding: 22rpx 24rpx;
   font-size: 28rpx;
+  white-space: nowrap;
+  box-sizing: border-box;
 }
-.query.plain {
+.scan-btn {
   background: #fff;
   color: #2979ff;
   border: 1px solid #2979ff;
+}
+.query-btn {
+  background: #2979ff;
+  color: #fff;
 }
 .plate-title {
   font-size: 34rpx;

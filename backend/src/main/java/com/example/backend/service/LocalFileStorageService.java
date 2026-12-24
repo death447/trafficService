@@ -18,51 +18,43 @@ public class LocalFileStorageService {
     private String uploadDir;
 
     public String storeDispatchMedia(Long orderId, MultipartFile file) throws IOException {
-        String original = file.getOriginalFilename() == null ? "file" : file.getOriginalFilename();
-        String ext = "";
-        int dot = original.lastIndexOf('.');
-        if (dot >= 0) {
-            ext = original.substring(dot).toLowerCase();
-        }
-        if (!List.of(".jpg", ".jpeg", ".png", ".webp").contains(ext)) {
-            throw new RuntimeException("仅支持 jpg/png/webp");
-        }
-        if (file.getSize() > 5 * 1024 * 1024) {
-            throw new RuntimeException("文件不能超过5MB");
-        }
-        Path dir = Paths.get(uploadDir, "dispatch", String.valueOf(orderId)).toAbsolutePath().normalize();
-        Files.createDirectories(dir);
-        String name = System.currentTimeMillis() + ext;
-        Path target = dir.resolve(name).normalize();
-        if (!target.startsWith(dir)) {
-            throw new RuntimeException("非法路径");
-        }
-        file.transferTo(target);
-        return "dispatch/" + orderId + "/" + name;
+        return storeImage(file, Paths.get("dispatch", String.valueOf(orderId)), "dispatch/" + orderId + "/");
     }
 
     public String storeDetainMedia(Long detainId, MultipartFile file) throws IOException {
+        return storeImage(file, Paths.get("detain", String.valueOf(detainId)), "detain/" + detainId + "/");
+    }
+
+    private String storeImage(MultipartFile file, Path relativeDir, String relativePrefix) throws IOException {
+        if (file.getSize() > 5 * 1024 * 1024) {
+            throw new RuntimeException("文件不能超过5MB");
+        }
         String original = file.getOriginalFilename() == null ? "file" : file.getOriginalFilename();
         String ext = "";
         int dot = original.lastIndexOf('.');
         if (dot >= 0) {
             ext = original.substring(dot).toLowerCase();
         }
-        if (!List.of(".jpg", ".jpeg", ".png", ".webp").contains(ext)) {
-            throw new RuntimeException("仅支持 jpg/png/webp");
+        byte[] bytes = file.getBytes();
+        if (HeicJpegConverter.looksLikeHeic(original, file.getContentType(), bytes)) {
+            try {
+                bytes = HeicJpegConverter.toJpeg(bytes);
+            } catch (Exception e) {
+                throw new RuntimeException("HEIC 照片转换失败");
+            }
+            ext = ".jpg";
+        } else if (!List.of(".jpg", ".jpeg", ".png", ".webp").contains(ext)) {
+            throw new RuntimeException("仅支持 jpg/png/webp/heic");
         }
-        if (file.getSize() > 5 * 1024 * 1024) {
-            throw new RuntimeException("文件不能超过5MB");
-        }
-        Path dir = Paths.get(uploadDir, "detain", String.valueOf(detainId)).toAbsolutePath().normalize();
+        Path dir = Paths.get(uploadDir).resolve(relativeDir).toAbsolutePath().normalize();
         Files.createDirectories(dir);
         String name = System.currentTimeMillis() + ext;
         Path target = dir.resolve(name).normalize();
         if (!target.startsWith(dir)) {
             throw new RuntimeException("非法路径");
         }
-        file.transferTo(target);
-        return "detain/" + detainId + "/" + name;
+        Files.write(target, bytes);
+        return relativePrefix + name;
     }
 
     public String copyToDetainMedia(Long detainId, String sourceRelativePath) {

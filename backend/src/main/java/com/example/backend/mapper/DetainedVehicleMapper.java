@@ -77,6 +77,36 @@ public interface DetainedVehicleMapper {
                                      @Param("size") int size);
 
     @Select("<script>" +
+            "SELECT * FROM detained_vehicle WHERE 1=1" +
+            "<if test='plateNo != null and plateNo != \"\"'> AND plate_no LIKE CONCAT('%', #{plateNo}, '%')</if>" +
+            "<if test='detainNo != null and detainNo != \"\"'> AND detain_no LIKE CONCAT('%', #{detainNo}, '%')</if>" +
+            "<if test='status != null and status != \"\"'> AND status = #{status}</if>" +
+            "<if test='parkingLotId != null'> AND parking_lot_id = #{parkingLotId}</if>" +
+            "<if test='detainDept != null and detainDept != \"\"'> AND detain_dept LIKE CONCAT('%', #{detainDept}, '%')</if>" +
+            "<if test='rescuerName != null and rescuerName != \"\"'> AND rescuer_name LIKE CONCAT('%', #{rescuerName}, '%')</if>" +
+            "<if test='keyword != null and keyword != \"\"'> AND (plate_no LIKE CONCAT('%', #{keyword}, '%') OR detain_no LIKE CONCAT('%', #{keyword}, '%') OR entry_no LIKE CONCAT('%', #{keyword}, '%'))</if>" +
+            "<if test='inFrom != null'> AND in_time &gt;= #{inFrom}</if>" +
+            "<if test='inTo != null'> AND in_time &lt;= #{inTo}</if>" +
+            "<if test='outFrom != null'> AND out_time &gt;= #{outFrom}</if>" +
+            "<if test='outTo != null'> AND out_time &lt;= #{outTo}</if>" +
+            "<if test='deptScope != null and deptScope.size() &gt; 0'> AND detain_dept IN " +
+            "<foreach collection='deptScope' item='dept' open='(' separator=',' close=')'>#{dept}</foreach></if>" +
+            " ORDER BY id DESC" +
+            "</script>")
+    List<DetainedVehicle> selectFiltered(@Param("plateNo") String plateNo,
+                                         @Param("detainNo") String detainNo,
+                                         @Param("status") String status,
+                                         @Param("parkingLotId") Long parkingLotId,
+                                         @Param("detainDept") String detainDept,
+                                         @Param("rescuerName") String rescuerName,
+                                         @Param("keyword") String keyword,
+                                         @Param("inFrom") LocalDateTime inFrom,
+                                         @Param("inTo") LocalDateTime inTo,
+                                         @Param("outFrom") LocalDateTime outFrom,
+                                         @Param("outTo") LocalDateTime outTo,
+                                         @Param("deptScope") List<String> deptScope);
+
+    @Select("<script>" +
             "SELECT COUNT(*) FROM detained_vehicle WHERE status = #{status}" +
             "<if test='deptScope != null and deptScope.size() &gt; 0'> AND detain_dept IN " +
             "<foreach collection='deptScope' item='dept' open='(' separator=',' close=')'>#{dept}</foreach></if>" +

@@ -1,21 +1,39 @@
 <template>
   <view class="page scan-page">
-    <view class="tip muted">将车辆二维码置于框内；需 HTTPS 或 localhost 才能调起摄像头。</view>
-    <div id="qr-reader" class="reader"></div>
+    <view class="tip muted">{{ tip }}</view>
+    <div id="qr-reader" class="reader" :class="{ compact: !showReader }"></div>
     <view v-if="status" class="status muted">{{ status }}</view>
     <view class="actions">
-      <view class="btn-ghost" @click="onPickImage">从相册选择</view>
+      <view v-if="showCapture" class="btn-primary" @click="onCapture">拍照识别</view>
+      <view class="btn-ghost" :class="{ 'album-gap': showCapture }" @click="onPickImage">从相册选择</view>
       <view class="btn-danger" style="margin-top: 20rpx" @click="onCancel">取消</view>
     </view>
   </view>
 </template>
 
 <script setup>
-import { ref, getCurrentInstance } from 'vue'
+import { computed, ref, getCurrentInstance } from 'vue'
 import { onLoad, onReady, onUnload, onHide } from '@dcloudio/uni-app'
-import { Html5Qrcode } from 'html5-qrcode'
+import { Html5Qrcode, Html5QrcodeSupportedFormats } from 'html5-qrcode'
+import { chooseImage } from '../../utils/chooseImage.js'
+import { canUseLiveCamera, readLiveCameraEnv } from '../../utils/liveCamera.js'
 
-const status = ref('正在打开摄像头…')
+const scanFormats = [
+  Html5QrcodeSupportedFormats.QR_CODE,
+  Html5QrcodeSupportedFormats.CODE_128
+]
+
+const liveCameraReady = canUseLiveCamera(readLiveCameraEnv())
+const cameraFailed = ref(!liveCameraReady)
+const status = ref(liveCameraReady ? '正在打开摄像头…' : '请点击拍照识别，或从相册选择')
+const showReader = computed(() => liveCameraReady && !cameraFailed.value)
+const showCapture = computed(() => cameraFailed.value)
+const tip = computed(() => (
+  showCapture.value
+    ? '请拍摄或选择吊牌照片，识别条形码或二维码。'
+    : '将吊牌条形码或二维码置于框内。'
+))
+
 let scanner = null
 let finished = false
 let eventChannel = null
@@ -30,7 +48,7 @@ onLoad(() => {
 })
 
 onReady(() => {
-  startCamera()
+  if (liveCameraReady) startCamera()
 })
 
 onHide(() => {
@@ -44,19 +62,30 @@ onUnload(() => {
 async function startCamera() {
   try {
     await stopCamera()
-    scanner = new Html5Qrcode('qr-reader')
+    scanner = new Html5Qrcode('qr-reader', {
+      formatsToSupport: scanFormats,
+      useBarCodeDetectorIfSupported: true
+    })
     await scanner.start(
       { facingMode: 'environment' },
-      { fps: 8, qrbox: { width: 240, height: 240 } },
+      {
+        fps: 8,
+        qrbox: (viewfinderWidth, viewfinderHeight) => ({
+          width: Math.floor(viewfinderWidth * 0.92),
+          height: Math.floor(viewfinderHeight * 0.62)
+        })
+      },
       (decodedText) => {
         emitSuccess(decodedText)
       },
       () => {}
     )
-    status.value = '请对准二维码'
+    cameraFailed.value = false
+    status.value = '请对准条形码或二维码'
   } catch (e) {
-    status.value = '摄像头不可用，请改用相册或返回手输'
-    uni.showToast({ title: '摄像头打开失败', icon: 'none' })
+    cameraFailed.value = true
+    status.value = '实时预览不可用，请拍照识别或从相册选择'
+    uni.showToast({ title: '请改用拍照识别', icon: 'none' })
   }
 }
 
@@ -92,30 +121,48 @@ function onCancel() {
   })
 }
 
-function onPickImage() {
-  uni.chooseImage({
-    count: 1,
-    sizeType: ['compressed'],
-    sourceType: ['album'],
-    success: async (res) => {
-      const path = res.tempFilePaths?.[0]
-      if (!path) return
-      status.value = '正在识别…'
-      try {
-        await stopCamera()
-        const file = await pathToFile(path)
-        const reader = new Html5Qrcode('qr-reader')
-        scanner = reader
-        const decoded = await reader.scanFile(file, true)
-        await emitSuccess(decoded)
-      } catch (_) {
-        status.value = '未识别到二维码，请重试或手输'
-        uni.showToast({ title: '未识别到二维码', icon: 'none' })
-        finished = false
-        startCamera()
-      }
-    }
-  })
+async function decodePath(path) {
+  if (!path) return
+  status.value = '正在识别…'
+  try {
+    await stopCamera()
+    const file = await pathToFile(path)
+    const reader = new Html5Qrcode('qr-reader', {
+      formatsToSupport: scanFormats,
+      useBarCodeDetectorIfSupported: true
+    })
+    scanner = reader
+    const decoded = await reader.scanFile(file, true)
+    await emitSuccess(decoded)
+  } catch (_) {
+    status.value = '未识别到条形码或二维码，请重试或手输'
+    uni.showToast({ title: '未识别到条形码或二维码', icon: 'none' })
+    finished = false
+    if (liveCameraReady && !cameraFailed.value) startCamera()
+    else status.value = '请点击拍照识别，或从相册选择'
+  }
+}
+
+async function onCapture() {
+  try {
+    const paths = await chooseImage({
+      count: 1,
+      sizeType: ['compressed'],
+      sourceType: ['camera']
+    })
+    await decodePath(paths[0])
+  } catch (_) {}
+}
+
+async function onPickImage() {
+  try {
+    const paths = await chooseImage({
+      count: 1,
+      sizeType: ['compressed'],
+      sourceType: ['album']
+    })
+    await decodePath(paths[0])
+  } catch (_) {}
 }
 
 async function pathToFile(path) {
@@ -144,11 +191,19 @@ async function pathToFile(path) {
   border-radius: 16rpx;
   background: #111;
 }
+.reader.compact {
+  min-height: 8px;
+  height: 8px;
+  background: transparent;
+}
 .status {
   margin-top: 16rpx;
   text-align: center;
 }
 .actions {
   margin-top: 28rpx;
+}
+.album-gap {
+  margin-top: 20rpx;
 }
 </style>

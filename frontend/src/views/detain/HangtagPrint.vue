@@ -42,6 +42,9 @@
           <p class="qr-caption">{{ vehicle.detainNo }}</p>
         </div>
       </div>
+      <div v-if="vehicle.detainNo" class="barcode-wrap">
+        <canvas ref="barcodeCanvas"></canvas>
+      </div>
     </div>
   </div>
 </template>
@@ -50,6 +53,7 @@
 import { nextTick, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import QRCode from 'qrcode'
+import JsBarcode from 'jsbarcode'
 import { getDetain } from '../../api/detain'
 
 const route = useRoute()
@@ -59,6 +63,7 @@ const vehicle = ref(null)
 const loading = ref(false)
 const error = ref('')
 const qrCanvas = ref(null)
+const barcodeCanvas = ref(null)
 
 function formatTime(value) {
   if (!value) return '—'
@@ -75,6 +80,22 @@ async function renderQr(text) {
   })
 }
 
+function renderBarcode(text) {
+  if (!barcodeCanvas.value || !text) return
+  JsBarcode(barcodeCanvas.value, text, {
+    format: 'CODE128',
+    displayValue: true,
+    text,
+    fontSize: 16,
+    textMargin: 6,
+    height: 80,
+    width: 2,
+    margin: 16,
+    background: '#ffffff',
+    lineColor: '#000000'
+  })
+}
+
 async function loadDetail() {
   loading.value = true
   error.value = ''
@@ -85,7 +106,10 @@ async function loadDetail() {
       error.value = '扣留车辆不存在'
       return
     }
+    loading.value = false
+    await nextTick()
     await renderQr(vehicle.value.detainNo)
+    renderBarcode(vehicle.value.detainNo)
   } catch (e) {
     error.value = e.response?.data?.message || e.message || '加载吊牌失败'
   } finally {
@@ -180,6 +204,18 @@ onMounted(() => {
   font-size: 0.75rem;
   color: var(--text-secondary);
   word-break: break-all;
+}
+
+.barcode-wrap {
+  margin-top: 1.4rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+  text-align: center;
+}
+
+.barcode-wrap canvas {
+  max-width: 100%;
+  height: auto;
 }
 
 @media print {

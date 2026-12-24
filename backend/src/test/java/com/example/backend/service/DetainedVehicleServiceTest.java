@@ -9,8 +9,11 @@ import com.example.backend.entity.DetainedVehicle;
 import com.example.backend.entity.DispatchAccidentVehicle;
 import com.example.backend.entity.DispatchMedia;
 import com.example.backend.entity.DispatchOrder;
+import com.example.backend.entity.ParkingArea;
 import com.example.backend.entity.ParkingLot;
 import com.example.backend.common.PageParams;
+import org.apache.poi.ss.usermodel.Workbook;
+import org.apache.poi.ss.usermodel.WorkbookFactory;
 import com.example.backend.mapper.DetainMediaMapper;
 import com.example.backend.mapper.DetainedVehicleMapper;
 import com.example.backend.mapper.RoleDetainDeptMapper;
@@ -28,6 +31,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 
+import java.io.ByteArrayInputStream;
 import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.List;
@@ -63,6 +67,7 @@ class DetainedVehicleServiceTest {
         req.setPlateNo(" 粤B停01 ");
         req.setParkingLotId(1L);
         req.setVehicleType("小型车");
+        fillRequiredCheckInFields(req);
         ParkingLot lot = new ParkingLot();
         lot.setId(1L);
         lot.setStatus("ENABLED");
@@ -87,11 +92,29 @@ class DetainedVehicleServiceTest {
     }
 
     @Test
+    void checkInRejectsMissingRequiredFields() {
+        DetainInRequest req = new DetainInRequest();
+        req.setDetainNo("DV-REQ");
+        req.setPlateNo("粤B10001");
+        req.setParkingLotId(1L);
+
+        RuntimeException ex = assertThrows(RuntimeException.class, () -> service.checkIn(req, 4L));
+        assertTrue(ex.getMessage().contains("车辆类型")
+                || ex.getMessage().contains("车辆颜色")
+                || ex.getMessage().contains("扣押部门")
+                || ex.getMessage().contains("施救方式")
+                || ex.getMessage().contains("施救地点")
+                || ex.getMessage().contains("停放区域"));
+        verify(detainedVehicleMapper, never()).insert(any());
+    }
+
+    @Test
     void checkInRejectsDuplicateDetainNo() {
         DetainInRequest req = new DetainInRequest();
         req.setDetainNo("DV1");
         req.setPlateNo("粤B1");
         req.setParkingLotId(1L);
+        fillRequiredCheckInFields(req);
         ParkingLot lot = new ParkingLot();
         lot.setId(1L);
         lot.setStatus("ENABLED");
@@ -109,6 +132,7 @@ class DetainedVehicleServiceTest {
         req.setPlateNo("粤B2");
         req.setParkingLotId(1L);
         req.setParkingAreaId(9L);
+        fillRequiredCheckInFields(req);
         ParkingLot lot = new ParkingLot();
         lot.setId(1L);
         lot.setStatus("ENABLED");
@@ -128,6 +152,7 @@ class DetainedVehicleServiceTest {
         req.setDetainNo("DV3");
         req.setPlateNo(" 粤B12345 ");
         req.setParkingLotId(1L);
+        fillRequiredCheckInFields(req);
         ParkingLot lot = new ParkingLot();
         lot.setId(1L);
         lot.setStatus("ENABLED");
@@ -140,9 +165,33 @@ class DetainedVehicleServiceTest {
     }
 
     @Test
+    void checkOutRejectsWhenOutPhotoMissing() {
+        DetainedVehicle v = inYard(10L, "粤B1");
+        when(detainedVehicleMapper.findById(10L)).thenReturn(v);
+        when(detainMediaMapper.findByDetainId(10L)).thenReturn(List.of());
+
+        RuntimeException ex = assertThrows(RuntimeException.class, () -> service.checkOut(10L, 3L));
+        assertEquals("请上传出场照片", ex.getMessage());
+        verify(detainedVehicleMapper, never()).update(any());
+        assertEquals("IN_YARD", v.getStatus());
+    }
+
+    @Test
+    void checkOutAllowsWhenOutPhotoExists() {
+        DetainedVehicle v = inYard(10L, "粤B1");
+        when(detainedVehicleMapper.findById(10L)).thenReturn(v);
+        when(detainMediaMapper.findByDetainId(10L)).thenReturn(List.of(outPhoto(10L)));
+        when(detainedVehicleMapper.update(any())).thenReturn(1);
+
+        assertTrue(service.checkOut(10L, 3L));
+        assertEquals("OUT", v.getStatus());
+    }
+
+    @Test
     void checkOutThenClearHappyPath() {
         DetainedVehicle v = inYard(10L, "粤B1");
         when(detainedVehicleMapper.findById(10L)).thenReturn(v);
+        when(detainMediaMapper.findByDetainId(10L)).thenReturn(List.of(outPhoto(10L)));
         when(detainedVehicleMapper.update(any())).thenReturn(1);
         assertTrue(service.checkOut(10L, 3L));
         assertEquals("OUT", v.getStatus());
@@ -155,15 +204,29 @@ class DetainedVehicleServiceTest {
     }
 
     @Test
-    void clearFromInYardSetsClearedWithoutOutTime() {
+    void clearRejectsWhenVehicleStillInYard() {
         DetainedVehicle v = inYard(1L, "粤B1");
+        when(detainedVehicleMapper.findById(1L)).thenReturn(v);
+
+        RuntimeException ex = assertThrows(RuntimeException.class, () -> service.clear(1L));
+        assertEquals("车辆出库后才可清理", ex.getMessage());
+        verify(detainedVehicleMapper, never()).update(any());
+        assertEquals("IN_YARD", v.getStatus());
+        assertNull(v.getClearedAt());
+    }
+
+    @Test
+    void clearFromOutSetsClearedTime() {
+        DetainedVehicle v = inYard(1L, "粤B1");
+        v.setStatus("OUT");
+        v.setOutTime(LocalDateTime.of(2026, 12, 16, 14, 0));
         when(detainedVehicleMapper.findById(1L)).thenReturn(v);
         when(detainedVehicleMapper.update(any())).thenReturn(1);
         LocalDateTime clearedAt = LocalDateTime.of(2026, 12, 16, 15, 0);
         assertTrue(service.clear(1L, clearedAt));
         assertEquals("CLEARED", v.getStatus());
         assertEquals(clearedAt, v.getClearedAt());
-        assertNull(v.getOutTime());
+        assertEquals(LocalDateTime.of(2026, 12, 16, 14, 0), v.getOutTime());
     }
 
     @Test
@@ -201,6 +264,7 @@ class DetainedVehicleServiceTest {
     void checkOutUsesProvidedTime() {
         DetainedVehicle v = inYard(10L, "粤B1");
         when(detainedVehicleMapper.findById(10L)).thenReturn(v);
+        when(detainMediaMapper.findByDetainId(10L)).thenReturn(List.of(outPhoto(10L)));
         when(detainedVehicleMapper.update(any())).thenReturn(1);
         LocalDateTime outTime = LocalDateTime.of(2026, 12, 16, 18, 0);
         assertTrue(service.checkOut(10L, 3L, outTime));
@@ -223,12 +287,33 @@ class DetainedVehicleServiceTest {
     }
 
     @Test
+    void updateRejectsMissingRequiredFields() {
+        DetainedVehicle v = inYard(8L, "浙F00002");
+        v.setParkingLotId(4L);
+        when(detainedVehicleMapper.findById(8L)).thenReturn(v);
+
+        DetainUpdateRequest req = new DetainUpdateRequest();
+        req.setPlateNo("浙F00002");
+        req.setParkingLotId(4L);
+
+        RuntimeException ex = assertThrows(RuntimeException.class, () -> service.update(8L, req));
+        assertTrue(ex.getMessage().contains("车辆类型")
+                || ex.getMessage().contains("车辆颜色")
+                || ex.getMessage().contains("扣押部门")
+                || ex.getMessage().contains("施救方式")
+                || ex.getMessage().contains("施救地点")
+                || ex.getMessage().contains("停放区域"));
+        verify(detainedVehicleMapper, never()).update(any());
+    }
+
+    @Test
     void updateRejectsPlateConflict() {
         DetainedVehicle v = inYard(5L, "粤B旧");
         when(detainedVehicleMapper.findById(5L)).thenReturn(v);
         DetainUpdateRequest req = new DetainUpdateRequest();
         req.setPlateNo("粤B新");
         req.setParkingLotId(1L);
+        fillRequiredUpdateFields(req);
         when(detainedVehicleMapper.countInYardByPlateNoExcludingId("粤B新", 5L)).thenReturn(1);
         assertThrows(RuntimeException.class, () -> service.update(5L, req));
         verify(parkingLotService, never()).requireEnabled(any());
@@ -328,6 +413,7 @@ class DetainedVehicleServiceTest {
         req.setPlateNo("粤B12345");
         req.setParkingLotId(1L);
         req.setDispatchOrderId(9L);
+        fillRequiredCheckInFields(req);
         ParkingLot lot = new ParkingLot();
         lot.setId(1L);
         lot.setStatus("ENABLED");
@@ -349,6 +435,7 @@ class DetainedVehicleServiceTest {
         req.setPlateNo("粤B12345");
         req.setParkingLotId(1L);
         req.setDispatchOrderId(8L);
+        fillRequiredCheckInFields(req);
         ParkingLot lot = new ParkingLot();
         lot.setId(1L);
         lot.setStatus("ENABLED");
@@ -369,6 +456,7 @@ class DetainedVehicleServiceTest {
         req.setPlateNo("粤B12345");
         req.setParkingLotId(1L);
         req.setDispatchOrderId(7L);
+        fillRequiredCheckInFields(req);
         ParkingLot lot = new ParkingLot();
         lot.setId(1L);
         lot.setStatus("ENABLED");
@@ -394,6 +482,7 @@ class DetainedVehicleServiceTest {
         req.setPlateNo("粤B22222");
         req.setParkingLotId(1L);
         req.setDispatchOrderId(11L);
+        fillRequiredCheckInFields(req);
         ParkingLot lot = new ParkingLot();
         lot.setId(1L);
         lot.setStatus("ENABLED");
@@ -424,6 +513,7 @@ class DetainedVehicleServiceTest {
         req.setPlateNo("粤B99999");
         req.setParkingLotId(1L);
         req.setDispatchOrderId(12L);
+        fillRequiredCheckInFields(req);
         ParkingLot lot = new ParkingLot();
         lot.setId(1L);
         lot.setStatus("ENABLED");
@@ -448,6 +538,7 @@ class DetainedVehicleServiceTest {
         req.setPlateNo("粤B12345");
         req.setParkingLotId(1L);
         req.setDispatchOrderId(7L);
+        fillRequiredCheckInFields(req);
         ParkingLot lot = new ParkingLot();
         lot.setId(1L);
         lot.setStatus("ENABLED");
@@ -486,6 +577,7 @@ class DetainedVehicleServiceTest {
         req.setPlateNo("粤B12345");
         req.setParkingLotId(1L);
         req.setDispatchOrderId(7L);
+        fillRequiredCheckInFields(req);
         ParkingLot lot = new ParkingLot();
         lot.setId(1L);
         lot.setStatus("ENABLED");
@@ -515,6 +607,7 @@ class DetainedVehicleServiceTest {
         req.setDetainNo("DV-NO");
         req.setPlateNo("粤B停01");
         req.setParkingLotId(1L);
+        fillRequiredCheckInFields(req);
         ParkingLot lot = new ParkingLot();
         lot.setId(1L);
         lot.setStatus("ENABLED");
@@ -540,6 +633,7 @@ class DetainedVehicleServiceTest {
         req.setPlateNo("粤B22222");
         req.setParkingLotId(1L);
         req.setDispatchOrderId(11L);
+        fillRequiredCheckInFields(req);
         ParkingLot lot = new ParkingLot();
         lot.setId(1L);
         lot.setStatus("ENABLED");
@@ -583,6 +677,7 @@ class DetainedVehicleServiceTest {
         req.setParkingLotId(1L);
         req.setRescueReason("事故");
         req.setHasKey("有");
+        fillRequiredCheckInFields(req);
         ParkingLot lot = new ParkingLot();
         lot.setId(1L);
         lot.setStatus("ENABLED");
@@ -618,6 +713,7 @@ class DetainedVehicleServiceTest {
         req.setRescueReason("违法");
         req.setRescueMethod("吊拖");
         req.setVehicleType("二轮摩托");
+        fillRequiredUpdateFields(req);
 
         assertTrue(service.update(8L, req));
         assertEquals("交警取走", v.getHasKey());
@@ -640,14 +736,13 @@ class DetainedVehicleServiceTest {
         DetainUpdateRequest req = new DetainUpdateRequest();
         req.setPlateNo("粤B停用场");
         req.setParkingLotId(99L);
-        req.setVehicleType(null);
-        req.setDetainDept(null);
+        fillRequiredUpdateFields(req);
         req.setRemark("新备注");
 
         assertTrue(service.update(7L, req));
         verify(parkingLotService, never()).requireEnabled(any());
-        assertNull(v.getVehicleType());
-        assertNull(v.getDetainDept());
+        assertEquals("轿车", v.getVehicleType());
+        assertEquals("一大队", v.getDetainDept());
         assertEquals("新备注", v.getRemark());
         assertEquals(99L, v.getParkingLotId());
     }
@@ -660,6 +755,7 @@ class DetainedVehicleServiceTest {
         req.setParkingLotId(1L);
         req.setDispatchOrderId(17L);
         req.setEntryNo("202610271418370");
+        fillRequiredCheckInFields(req);
         ParkingLot lot = new ParkingLot();
         lot.setId(1L);
         lot.setStatus("ENABLED");
@@ -688,6 +784,7 @@ class DetainedVehicleServiceTest {
         req.setParkingLotId(1L);
         req.setDispatchOrderId(17L);
         req.setEntryNo("2026102714001848291");
+        fillRequiredCheckInFields(req);
         ParkingLot lot = new ParkingLot();
         lot.setId(1L);
         lot.setStatus("ENABLED");
@@ -716,6 +813,7 @@ class DetainedVehicleServiceTest {
         req.setParkingLotId(1L);
         req.setDispatchOrderId(17L);
         req.setEntryNo("202610271418370");
+        fillRequiredCheckInFields(req);
         ParkingLot lot = new ParkingLot();
         lot.setId(1L);
         lot.setStatus("ENABLED");
@@ -907,11 +1005,127 @@ class DetainedVehicleServiceTest {
         req.setDetainNo("DV-BASE");
         req.setPlateNo("粤B10001");
         req.setParkingLotId(1L);
+        fillRequiredCheckInFields(req);
         ParkingLot lot = new ParkingLot();
         lot.setId(1L);
         lot.setStatus("ENABLED");
         when(parkingLotService.requireEnabled(1L)).thenReturn(lot);
         return req;
+    }
+
+    @Test
+    void exportWritesFilteredDetainRows() throws Exception {
+        DetainedVehicle row = inYard(9L, "浙F12345");
+        row.setDetainNo("凭证009");
+        row.setEntryNo("2026122412000001");
+        row.setBrandModel("雅迪");
+        row.setVehicleType("二轮电动车");
+        row.setVehicleColor("黑色");
+        row.setMileage("无");
+        row.setImportantEquipment("无");
+        row.setHasKey("NO");
+        row.setKeyNo("1216020");
+        row.setParkingLotId(2L);
+        row.setParkingAreaId(5L);
+        row.setDetainDept("二大队");
+        row.setRescuerName("高铭泉");
+        row.setRescueReason("ACCIDENT");
+        row.setRescueMethod("清障");
+        row.setRescueTime(LocalDateTime.of(2026, 12, 16, 12, 20, 6));
+        row.setRescueAddress("禾兴北路");
+        row.setStallNo("A01");
+        row.setSourceArea("二大队");
+        row.setInTime(LocalDateTime.of(2026, 12, 16, 12, 20, 50));
+        row.setOperatorInName("系统管理员");
+        row.setRemark("JL#32551");
+        when(detainedVehicleMapper.selectFiltered(
+                eq("浙F12345"), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(),
+                isNull(), isNull(), isNull(), isNull(), isNull()))
+                .thenReturn(List.of(row));
+        ParkingLot lot = new ParkingLot();
+        lot.setId(2L);
+        lot.setName("二号停车场");
+        when(parkingLotMapper.findById(2L)).thenReturn(lot);
+        ParkingArea area = new ParkingArea();
+        area.setId(5L);
+        area.setName("二大队");
+        when(parkingAreaService.findById(5L)).thenReturn(area);
+
+        byte[] bytes = service.export(
+                "浙F12345", null, null, null, null, null,
+                null, null, null, null, null);
+
+        try (Workbook wb = WorkbookFactory.create(new ByteArrayInputStream(bytes))) {
+            assertEquals("扣留车辆", wb.getSheetName(0));
+            assertEquals("车牌号码", wb.getSheetAt(0).getRow(0).getCell(0).getStringCellValue());
+            assertEquals("扣押编码", wb.getSheetAt(0).getRow(0).getCell(3).getStringCellValue());
+            assertEquals("状态", wb.getSheetAt(0).getRow(0).getCell(22).getStringCellValue());
+            assertEquals("入库时间", wb.getSheetAt(0).getRow(0).getCell(24).getStringCellValue());
+            assertEquals("备注", wb.getSheetAt(0).getRow(0).getCell(25).getStringCellValue());
+            assertEquals("浙F12345", wb.getSheetAt(0).getRow(1).getCell(0).getStringCellValue());
+            assertEquals("凭证009", wb.getSheetAt(0).getRow(1).getCell(3).getStringCellValue());
+            assertEquals("二号停车场", wb.getSheetAt(0).getRow(1).getCell(4).getStringCellValue());
+            assertEquals("二大队", wb.getSheetAt(0).getRow(1).getCell(5).getStringCellValue());
+            assertEquals("无", wb.getSheetAt(0).getRow(1).getCell(10).getStringCellValue());
+            assertEquals("事故", wb.getSheetAt(0).getRow(1).getCell(14).getStringCellValue());
+            assertEquals("未出场", wb.getSheetAt(0).getRow(1).getCell(22).getStringCellValue());
+            assertEquals("2026-12-16 12:20:50", wb.getSheetAt(0).getRow(1).getCell(24).getStringCellValue());
+            assertEquals("JL#32551", wb.getSheetAt(0).getRow(1).getCell(25).getStringCellValue());
+        }
+        verify(detainedVehicleMapper).selectFiltered(
+                eq("浙F12345"), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(),
+                isNull(), isNull(), isNull(), isNull(), isNull());
+    }
+
+    private void fillRequiredUpdateFields(DetainUpdateRequest req) {
+        if (req.getVehicleType() == null || req.getVehicleType().isBlank()) {
+            req.setVehicleType("轿车");
+        }
+        if (req.getVehicleColor() == null || req.getVehicleColor().isBlank()) {
+            req.setVehicleColor("红色");
+        }
+        if (req.getDetainDept() == null || req.getDetainDept().isBlank()) {
+            req.setDetainDept("一大队");
+        }
+        if (req.getRescueMethod() == null || req.getRescueMethod().isBlank()) {
+            req.setRescueMethod("清障");
+        }
+        if (req.getRescueAddress() == null || req.getRescueAddress().isBlank()) {
+            req.setRescueAddress("庆丰路");
+        }
+        if (req.getParkingAreaId() == null) {
+            req.setParkingAreaId(1L);
+        }
+    }
+
+    private void fillRequiredCheckInFields(DetainInRequest req) {
+        if (req.getVehicleType() == null || req.getVehicleType().isBlank()) {
+            req.setVehicleType("轿车");
+        }
+        if (req.getVehicleColor() == null || req.getVehicleColor().isBlank()) {
+            req.setVehicleColor("红色");
+        }
+        if (req.getDetainDept() == null || req.getDetainDept().isBlank()) {
+            req.setDetainDept("一大队");
+        }
+        if (req.getRescueMethod() == null || req.getRescueMethod().isBlank()) {
+            req.setRescueMethod("清障");
+        }
+        if (req.getRescueAddress() == null || req.getRescueAddress().isBlank()) {
+            req.setRescueAddress("庆丰路");
+        }
+        if (req.getParkingAreaId() == null) {
+            req.setParkingAreaId(1L);
+        }
+    }
+
+    private static DetainMedia outPhoto(Long detainId) {
+        DetainMedia media = new DetainMedia();
+        media.setId(1L);
+        media.setDetainId(detainId);
+        media.setBizType("OUT");
+        media.setFilePath("detain/" + detainId + "/out.jpg");
+        return media;
     }
 
     private static DetainedVehicle inYard(Long id, String plate) {

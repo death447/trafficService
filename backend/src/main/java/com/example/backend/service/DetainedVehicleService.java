@@ -24,6 +24,9 @@ import com.example.backend.mapper.UserMapper;
 import com.example.backend.security.CustomUserDetails;
 import com.example.backend.support.EntryNoGenerator;
 import com.example.backend.util.PlateNos;
+import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.security.core.Authentication;
@@ -31,11 +34,14 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.text.Collator;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -89,6 +95,13 @@ public class DetainedVehicleService {
     private JlLegacyService jlLegacyService;
 
     private static final List<String> REPORT_DEPTS = List.of("一大队", "二大队", "八大队", "四大队", "七大队");
+    private static final DateTimeFormatter EXPORT_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+    private static final String[] EXPORT_HEADERS = {
+            "车牌号码", "厂牌型号", "入场编号", "扣押编码", "停放场地", "停放区域",
+            "车辆类型", "车辆颜色", "行驶里程", "重要装备", "有无钥匙", "钥匙编号",
+            "扣押部门", "施救人员", "施救原因", "施救方式", "施救时间", "施救地点",
+            "车位编号", "出场时间", "清理时间", "经办人", "状态", "原区域", "入库时间", "备注"
+    };
 
     public Map<String, Object> list(String plateNo, String detainNo, String status,
                                   Long parkingLotId, String detainDept, String rescuerName,
@@ -108,6 +121,41 @@ public class DetainedVehicleService {
         counts.put("CLEARED", detainedVehicleMapper.countStatus("CLEARED", deptScope));
         result.put("counts", counts);
         return result;
+    }
+
+    public byte[] export(String plateNo, String detainNo, String status,
+                         Long parkingLotId, String detainDept, String rescuerName,
+                         LocalDateTime inFrom, LocalDateTime inTo,
+                         LocalDateTime outFrom, LocalDateTime outTo, String keyword) {
+        List<String> deptScope = currentDeptScope();
+        List<DetainedVehicle> vehicles = detainedVehicleMapper.selectFiltered(
+                plateNo, detainNo, status, parkingLotId, detainDept, rescuerName, keyword,
+                inFrom, inTo, outFrom, outTo, deptScope);
+        if (vehicles == null) {
+            vehicles = List.of();
+        }
+        Map<Long, String> lotNames = new HashMap<>();
+        Map<Long, String> areaNames = new HashMap<>();
+        try (XSSFWorkbook wb = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            Sheet sheet = wb.createSheet("扣留车辆");
+            Row header = sheet.createRow(0);
+            for (int i = 0; i < EXPORT_HEADERS.length; i++) {
+                header.createCell(i).setCellValue(EXPORT_HEADERS[i]);
+            }
+            int rowIndex = 1;
+            for (DetainedVehicle vehicle : vehicles) {
+                enrichForExport(vehicle, lotNames, areaNames);
+                Row row = sheet.createRow(rowIndex++);
+                String[] values = exportValues(vehicle);
+                for (int i = 0; i < values.length; i++) {
+                    row.createCell(i).setCellValue(values[i]);
+                }
+            }
+            wb.write(out);
+            return out.toByteArray();
+        } catch (IOException e) {
+            throw new RuntimeException("导出失败", e);
+        }
     }
 
     /** 旧小程序「车辆统计」：总车辆数、未出场、已出场、已清理，以及车型 × 扣押部门。 */
@@ -443,6 +491,8 @@ public class DetainedVehicleService {
         if (req.getParkingLotId() == null) {
             throw new RuntimeException("停车场不能为空");
         }
+        requireCheckInFields(req.getVehicleType(), req.getVehicleColor(), req.getDetainDept(),
+                req.getRescueMethod(), req.getRescueAddress(), req.getParkingAreaId());
         parkingLotService.requireEnabled(req.getParkingLotId());
         if (detainedVehicleMapper.findByDetainNo(detainNo) != null) {
             throw new RuntimeException("扣押编号已存在");
@@ -495,6 +545,8 @@ public class DetainedVehicleService {
         if (req.getParkingLotId() == null) {
             throw new RuntimeException("停车场不能为空");
         }
+        requireCheckInFields(req.getVehicleType(), req.getVehicleColor(), req.getDetainDept(),
+                req.getRescueMethod(), req.getRescueAddress(), req.getParkingAreaId());
         if (!req.getParkingLotId().equals(existing.getParkingLotId())) {
             parkingLotService.requireEnabled(req.getParkingLotId());
         }
@@ -538,6 +590,7 @@ public class DetainedVehicleService {
         if (!"IN_YARD".equals(existing.getStatus())) {
             throw new RuntimeException("仅在库车辆可出库");
         }
+        requireOutPhoto(id);
         existing.setStatus("OUT");
         existing.setOutTime(outTime != null ? outTime : LocalDateTime.now());
         existing.setOperatorOutId(operatorUserId);
@@ -553,8 +606,8 @@ public class DetainedVehicleService {
     @Transactional
     public boolean clear(Long id, LocalDateTime clearedAt) {
         DetainedVehicle existing = requireExisting(id);
-        if (!"IN_YARD".equals(existing.getStatus()) && !"OUT".equals(existing.getStatus())) {
-            throw new RuntimeException("仅在库或已出库车辆可清理");
+        if (!"OUT".equals(existing.getStatus())) {
+            throw new RuntimeException("车辆出库后才可清理");
         }
         existing.setStatus("CLEARED");
         existing.setClearedAt(clearedAt != null ? clearedAt : LocalDateTime.now());
@@ -584,6 +637,14 @@ public class DetainedVehicleService {
     public List<DetainMedia> listMedia(Long detainId) {
         requireExisting(detainId);
         return detainMediaMapper.findByDetainId(detainId);
+    }
+
+    private void requireOutPhoto(Long detainId) {
+        List<DetainMedia> medias = detainMediaMapper.findByDetainId(detainId);
+        boolean hasOutPhoto = medias != null && medias.stream().anyMatch(media -> "OUT".equals(media.getBizType()));
+        if (!hasOutPhoto) {
+            throw new RuntimeException("请上传出场照片");
+        }
     }
 
     @Transactional
@@ -726,6 +787,24 @@ public class DetainedVehicleService {
         return detainNo.trim();
     }
 
+    private void requireCheckInFields(String vehicleType, String vehicleColor, String detainDept,
+                                      String rescueMethod, String rescueAddress, Long parkingAreaId) {
+        requireText(vehicleType, "车辆类型不能为空");
+        requireText(vehicleColor, "车辆颜色不能为空");
+        requireText(detainDept, "扣押部门不能为空");
+        requireText(rescueMethod, "施救方式不能为空");
+        requireText(rescueAddress, "施救地点不能为空");
+        if (parkingAreaId == null) {
+            throw new RuntimeException("停放区域不能为空");
+        }
+    }
+
+    private void requireText(String value, String message) {
+        if (value == null || value.trim().isEmpty()) {
+            throw new RuntimeException(message);
+        }
+    }
+
     private void validateArea(Long parkingAreaId, Long parkingLotId) {
         if (parkingAreaId == null) {
             return;
@@ -835,6 +914,111 @@ public class DetainedVehicleService {
             return null;
         }
         return value.trim();
+    }
+
+    private void enrichForExport(DetainedVehicle v, Map<Long, String> lotNames, Map<Long, String> areaNames) {
+        if (v.getParkingLotId() != null) {
+            String name = lotNames.computeIfAbsent(v.getParkingLotId(), id -> {
+                ParkingLot lot = parkingLotMapper.findById(id);
+                return lot == null || lot.getName() == null ? "" : lot.getName();
+            });
+            if (!name.isEmpty()) {
+                v.setParkingLotName(name);
+            }
+        }
+        if (v.getParkingAreaId() != null) {
+            String name = areaNames.computeIfAbsent(v.getParkingAreaId(), id -> {
+                ParkingArea area = parkingAreaService.findById(id);
+                return area == null || area.getName() == null ? "" : area.getName();
+            });
+            if (!name.isEmpty()) {
+                v.setParkingAreaName(name);
+            }
+        }
+    }
+
+    private String[] exportValues(DetainedVehicle v) {
+        String area = firstText(v.getParkingAreaName(), v.getSourceArea());
+        String clerk = firstText(v.getOperatorOutName(), v.getOperatorInName());
+        return new String[] {
+                text(v.getPlateNo()),
+                text(v.getBrandModel()),
+                text(v.getEntryNo()),
+                text(v.getDetainNo()),
+                text(v.getParkingLotName()),
+                area,
+                text(v.getVehicleType()),
+                text(v.getVehicleColor()),
+                text(v.getMileage()),
+                text(v.getImportantEquipment()),
+                keyLabel(v.getHasKey()),
+                text(v.getKeyNo()),
+                text(v.getDetainDept()),
+                text(v.getRescuerName()),
+                reasonLabel(v.getRescueReason()),
+                text(v.getRescueMethod()),
+                timeText(v.getRescueTime()),
+                text(v.getRescueAddress()),
+                text(v.getStallNo()),
+                timeText(v.getOutTime()),
+                timeText(v.getClearedAt()),
+                clerk,
+                statusLabel(v.getStatus()),
+                text(v.getSourceArea()),
+                timeText(v.getInTime()),
+                text(v.getRemark())
+        };
+    }
+
+    private static String text(String value) {
+        return value == null ? "" : value;
+    }
+
+    private static String firstText(String primary, String fallback) {
+        if (primary != null && !primary.isBlank()) {
+            return primary;
+        }
+        return fallback == null ? "" : fallback;
+    }
+
+    private static String timeText(LocalDateTime value) {
+        return value == null ? "" : EXPORT_TIME.format(value);
+    }
+
+    private static String keyLabel(String value) {
+        if ("YES".equals(value)) {
+            return "有";
+        }
+        if ("NO".equals(value)) {
+            return "无";
+        }
+        return text(value);
+    }
+
+    private static String reasonLabel(String value) {
+        if ("ACCIDENT".equals(value)) {
+            return "事故";
+        }
+        if ("ILLEGAL".equals(value)) {
+            return "违法";
+        }
+        if ("RESCUE".equals(value)) {
+            return "救援";
+        }
+        return text(value);
+    }
+
+    private static String statusLabel(String status) {
+        if ("IN_YARD".equals(status)) {
+            return "未出场";
+        }
+        if ("OUT".equals(status)) {
+            return "已出场";
+        }
+        if ("CLEARED".equals(status)) {
+            return "已清理";
+        }
+        return text(status);
     }
 
     private void enrich(DetainedVehicle v) {

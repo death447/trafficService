@@ -1,5 +1,6 @@
 import { httpErrorMessage } from './httpError.js'
 import { buildMediaUrl } from './mediaUrl.js'
+import { prepareUploadPath } from './heicImage.js'
 
 const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:8080/api'
 
@@ -92,14 +93,21 @@ export function request(options = {}) {
   })
 }
 
-export function uploadFile({ url, filePath, name = 'file', formData = {} }) {
+export async function uploadFile({ url, filePath, name = 'file', formData = {} }) {
   const token = uni.getStorageSync('token')
   const fullUrl = url.startsWith('http') ? url : `${getApiBase()}${url.startsWith('/') ? '' : '/'}${url}`
+  let uploadPath = filePath
+  try {
+    uploadPath = await prepareUploadPath(filePath)
+  } catch (_) {
+    uni.showToast({ title: 'HEIC 照片转换失败', icon: 'none' })
+    throw new Error('HEIC 照片转换失败')
+  }
 
   return new Promise((resolve, reject) => {
     uni.uploadFile({
       url: fullUrl,
-      filePath,
+      filePath: uploadPath,
       name,
       formData,
       header: {

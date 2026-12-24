@@ -11,13 +11,17 @@ import com.example.backend.entity.DetainMedia;
 import com.example.backend.entity.DetainedVehicle;
 import com.example.backend.security.CustomUserDetails;
 import com.example.backend.service.DetainedVehicleService;
+import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Map;
 
@@ -50,6 +54,41 @@ public class DetainedVehicleController {
                 plateNo, detainNo, status, parkingLotId, detainDept, rescuerName,
                 parseTime(inTimeFrom), parseTime(inTimeTo), parseTime(outTimeFrom), parseTime(outTimeTo),
                 keyword, pp));
+    }
+
+    @GetMapping("/export")
+    @PreAuthorize("hasAuthority('detain:query')")
+    public void export(
+            @RequestParam(required = false) String plateNo,
+            @RequestParam(required = false) String detainNo,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) Long parkingLotId,
+            @RequestParam(required = false) String detainDept,
+            @RequestParam(required = false) String rescuerName,
+            @RequestParam(required = false) String inTimeFrom,
+            @RequestParam(required = false) String inTimeTo,
+            @RequestParam(required = false) String outTimeFrom,
+            @RequestParam(required = false) String outTimeTo,
+            @RequestParam(required = false) String keyword,
+            HttpServletResponse response) throws Exception {
+        try {
+            byte[] bytes = detainedVehicleService.export(
+                    plateNo, detainNo, status, parkingLotId, detainDept, rescuerName,
+                    parseTime(inTimeFrom), parseTime(inTimeTo), parseTime(outTimeFrom), parseTime(outTimeTo),
+                    keyword);
+            String filename = "detain_" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss")) + ".xlsx";
+            response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+            response.setHeader("Content-Disposition", "attachment; filename=\"" + filename + "\"");
+            response.setContentLength(bytes.length);
+            response.getOutputStream().write(bytes);
+        } catch (RuntimeException e) {
+            response.setStatus(200);
+            response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+            response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+            String message = e.getMessage() != null ? e.getMessage() : "导出失败";
+            response.getWriter().write("{\"code\":400,\"message\":\"" +
+                    message.replace("\"", "'") + "\",\"data\":null}");
+        }
     }
 
     @GetMapping("/entry-no")

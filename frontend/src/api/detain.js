@@ -4,8 +4,16 @@ export function listDetains(params) {
   return request.get('/detain/list', { params })
 }
 
+export function exportDetains(params) {
+  return request.get('/detain/export', { params, responseType: 'blob', timeout: 120000 })
+}
+
 export function getDetain(id) {
   return request.get(`/detain/${id}`)
+}
+
+export function allocateEntryNo() {
+  return request.get('/detain/entry-no')
 }
 
 export function checkInDetain(data) {

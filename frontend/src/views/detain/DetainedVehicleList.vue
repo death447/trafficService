@@ -6,7 +6,12 @@
         <p class="subtitle">入库、出库、清理与吊牌打印。入库不关联事故工单。</p>
         <p class="counts">未出场 {{ counts.IN_YARD }} · 已出场 {{ counts.OUT }} · 已清理 {{ counts.CLEARED }}</p>
       </div>
-      <button v-auth="'detain:add'" type="button" @click="openCreate">入库</button>
+      <div class="header-actions">
+        <button type="button" class="secondary" :disabled="exporting" @click="onExport">
+          {{ exporting ? '导出中…' : '导出 Excel' }}
+        </button>
+        <button v-auth="'detain:add'" type="button" @click="openCreate">入库</button>
+      </div>
     </div>
 
     <div class="panel filters">
@@ -161,7 +166,7 @@
                 出库
               </button>
               <button
-                v-if="row.status === 'IN_YARD' || row.status === 'OUT'"
+                v-if="row.status === 'OUT'"
                 v-auth="'detain:clear'"
                 type="button"
                 class="secondary"
@@ -204,20 +209,18 @@
       @update:size="onSizeChange"
     />
 
-    <div v-if="formVisible" class="modal" @click.self="formVisible = false">
-      <form class="modal-card" @submit.prevent="onSubmit">
+    <div v-if="formVisible" class="modal" @click.self="closeForm">
+      <form class="modal-card detain-form" @submit.prevent="onSubmit">
         <h2>{{ editingId ? '编辑扣留车辆' : '入库登记' }}</h2>
+        <p class="form-hint">车牌留空按无牌保存。</p>
+        <p class="form-section">车辆信息</p>
         <label>
-          扣押编码
-          <input v-model.trim="form.detainNo" :disabled="!!editingId" :required="!editingId" placeholder="请填写扣押编码" />
-        </label>
-        <label v-if="editingId">
-          入场编号
-          <input :value="form.entryNo" disabled />
+          <span>扣押编码（强凭编码） <span class="req">*</span></span>
+          <input v-model.trim="form.detainNo" :disabled="!!editingId" required placeholder="请填写强制扣押凭证编码" />
         </label>
         <label>
-          车牌
-          <input v-model.trim="form.plateNo" required />
+          车牌号码
+          <input v-model.trim="form.plateNo" placeholder="请填写车牌号码(无牌留空)" />
         </label>
         <label>
           厂牌型号
@@ -227,26 +230,26 @@
           </datalist>
         </label>
         <label>
-          车辆类型
-          <select v-model="form.vehicleType">
-            <option value="">未填</option>
+          <span>车辆类型 <span class="req">*</span></span>
+          <select v-model="form.vehicleType" required>
+            <option value="">请选择车辆类型</option>
             <option v-for="name in formVehicleTypeOptions" :key="name" :value="name">{{ name }}</option>
           </select>
         </label>
         <label>
-          车辆颜色
-          <select v-model="form.vehicleColor">
-            <option value="">未填</option>
+          <span>车辆颜色 <span class="req">*</span></span>
+          <select v-model="form.vehicleColor" required>
+            <option value="">请选择车辆颜色</option>
             <option v-for="name in formVehicleColorOptions" :key="name" :value="name">{{ name }}</option>
           </select>
         </label>
         <label>
           行驶里程
-          <input v-model.trim="form.mileage" />
+          <input v-model.trim="form.mileage" placeholder="请填写行驶里程，单位公里" />
         </label>
         <label>
           重要装备
-          <input v-model.trim="form.importantEquipment" />
+          <input v-model.trim="form.importantEquipment" placeholder="无" />
         </label>
         <label>
           有无钥匙
@@ -261,36 +264,11 @@
           钥匙编号
           <input v-model.trim="form.keyNo" placeholder="钥匙柜格号，可不填" />
         </label>
+        <p class="form-section">施救信息</p>
         <label>
-          停车场
-          <select v-model="form.parkingLotId" required @change="onFormLotChange">
-            <option value="" disabled>请选择启用停车场</option>
-            <option
-              v-for="lot in formParkingOptions"
-              :key="lot.id"
-              :value="String(lot.id)"
-            >
-              {{ lot.name }}{{ lot.status === 'DISABLED' ? '（已停用）' : '' }}
-            </option>
-          </select>
-        </label>
-        <label>
-          停放区域
-          <select v-model="form.parkingAreaId">
-            <option value="">不选</option>
-            <option v-for="area in formAreas" :key="area.id" :value="String(area.id)">
-              {{ area.name }}{{ area.status === 'DISABLED' ? '（已停用）' : '' }}
-            </option>
-          </select>
-        </label>
-        <label>
-          车位编号
-          <input v-model.trim="form.stallNo" />
-        </label>
-        <label>
-          扣押部门
-          <select v-model="form.detainDept">
-            <option value="">未填</option>
+          <span>扣押部门 <span class="req">*</span></span>
+          <select v-model="form.detainDept" required>
+            <option value="">请选择扣押部门</option>
             <option v-for="name in formDetainDeptOptions" :key="name" :value="name">
               {{ name }}
             </option>
@@ -298,7 +276,7 @@
         </label>
         <label>
           施救人员
-          <input v-model.trim="form.rescuerName" />
+          <input v-model.trim="form.rescuerName" :readonly="!editingId" />
         </label>
         <label>
           施救原因
@@ -314,9 +292,9 @@
           </select>
         </label>
         <label>
-          施救方式
-          <select v-model="form.rescueMethod">
-            <option value="">未填</option>
+          <span>施救方式 <span class="req">*</span></span>
+          <select v-model="form.rescueMethod" required>
+            <option value="">请选择施救方式</option>
             <option v-for="name in formRescueMethodOptions" :key="name" :value="name">
               {{ name }}
             </option>
@@ -327,33 +305,93 @@
           <input v-model="form.rescueTime" type="datetime-local" step="1" />
         </label>
         <label>
-          施救地点
-          <input v-model.trim="form.rescueAddress" />
+          <span>施救地点 <span class="req">*</span></span>
+          <input v-model.trim="form.rescueAddress" required placeholder="请填写施救地点" />
+        </label>
+        <div class="media-block">
+          <p>现场照片 {{ sceneFiles.length + mediaOfForm('SCENE').length }} 张</p>
+          <div class="media-grid">
+            <div v-for="m in mediaOfForm('SCENE')" :key="'s' + m.id" class="thumb-wrap">
+              <img :src="mediaUrl(m.filePath)" alt="现场照片" />
+            </div>
+            <div v-for="(item, i) in sceneFiles" :key="'sl' + item.url" class="thumb-wrap">
+              <img :src="item.url" alt="现场照片" />
+              <button type="button" class="thumb-del" @click="removeLocalPhoto('scene', i)">×</button>
+            </div>
+          </div>
+          <label class="upload-line">
+            上传现场照片
+            <input type="file" accept="image/*" multiple @change="onPickPhotos('scene', $event)" />
+          </label>
+        </div>
+        <p class="form-section">停放信息</p>
+        <label>
+          入场编号
+          <input :value="form.entryNo || (editingId ? '' : '生成中…')" disabled />
         </label>
         <label>
-          备注
-          <input v-model.trim="form.remark" />
+          <span>停放场地 <span class="req">*</span></span>
+          <select v-model="form.parkingLotId" required @change="onFormLotChange">
+            <option value="" disabled>请选择启用停车场</option>
+            <option
+              v-for="lot in formParkingOptions"
+              :key="lot.id"
+              :value="String(lot.id)"
+            >
+              {{ lot.name }}{{ lot.status === 'DISABLED' ? '（已停用）' : '' }}
+            </option>
+          </select>
         </label>
-        <div v-if="editingId && formMedias.length" class="media-readonly">
-          <p>照片（只读）</p>
+        <label>
+          <span>停放区域 <span class="req">*</span></span>
+          <select v-model="form.parkingAreaId" required>
+            <option value="">请选择停放区域</option>
+            <option v-for="area in formAreas" :key="area.id" :value="String(area.id)">
+              {{ area.name }}{{ area.status === 'DISABLED' ? '（已停用）' : '' }}
+            </option>
+          </select>
+        </label>
+        <label>
+          车位编号
+          <input v-model.trim="form.stallNo" placeholder="请填写车位编号" />
+        </label>
+        <label>
+          原区域
+          <input v-model.trim="form.sourceArea" placeholder="如三大队，可不填" />
+        </label>
+        <label>
+          入库时间
+          <input v-model="form.inTime" type="datetime-local" step="1" />
+        </label>
+        <div class="media-block">
+          <p>入场照片 {{ parkFiles.length + mediaOfForm('PARK').length }} 张</p>
           <div class="media-grid">
-            <img
-              v-for="m in formMedias"
-              :key="m.id"
-              :src="mediaUrl(m.filePath)"
-              :alt="m.bizType"
-            />
+            <div v-for="m in mediaOfForm('PARK')" :key="'p' + m.id" class="thumb-wrap">
+              <img :src="mediaUrl(m.filePath)" alt="入场照片" />
+            </div>
+            <div v-for="(item, i) in parkFiles" :key="'pl' + item.url" class="thumb-wrap">
+              <img :src="item.url" alt="入场照片" />
+              <button type="button" class="thumb-del" @click="removeLocalPhoto('park', i)">×</button>
+            </div>
           </div>
+          <label class="upload-line">
+            上传入场照片
+            <input type="file" accept="image/*" multiple @change="onPickPhotos('park', $event)" />
+          </label>
         </div>
+        <label>
+          备注
+          <textarea v-model.trim="form.remark" rows="3" placeholder="请输入备注"></textarea>
+        </label>
         <p v-if="formError" class="error">{{ formError }}</p>
         <div class="modal-actions">
-          <button type="button" class="secondary" @click="formVisible = false">取消</button>
+          <button type="button" class="secondary" @click="closeForm">取消</button>
           <button type="submit" :disabled="saving">{{ saving ? '保存中…' : '保存' }}</button>
         </div>
       </form>
     </div>
 
-    <div v-if="viewRow" class="modal" @click.self="viewRow = null">
+    <div v-if="viewRow" class="modal" @click.self="closeView">
       <div class="modal-card">
         <h2>车辆详情</h2>
         <dl class="detail-grid">
@@ -370,6 +408,8 @@
           <div><dt>停车场</dt><dd>{{ viewRow.parkingLotName || '—' }}</dd></div>
           <div><dt>停放区域</dt><dd>{{ viewRow.parkingAreaName || '—' }}</dd></div>
           <div><dt>车位</dt><dd>{{ viewRow.stallNo || '—' }}</dd></div>
+          <div><dt>原区域</dt><dd>{{ viewRow.sourceArea || '—' }}</dd></div>
+          <div><dt>入库时间</dt><dd>{{ formatTime(viewRow.inTime) }}</dd></div>
           <div><dt>扣押部门</dt><dd>{{ viewRow.detainDept || '—' }}</dd></div>
           <div><dt>施救人员</dt><dd>{{ viewRow.rescuerName || '—' }}</dd></div>
           <div><dt>施救原因</dt><dd>{{ reasonLabel(viewRow.rescueReason) }}</dd></div>
@@ -387,15 +427,33 @@
         <div class="media-readonly">
           <p>现场照片</p>
           <div class="media-grid">
-            <img v-for="m in mediaOf('SCENE')" :key="m.id" :src="mediaUrl(m.filePath)" alt="现场照片" />
+            <img
+              v-for="m in mediaOf('SCENE')"
+              :key="m.id"
+              :src="mediaUrl(m.filePath)"
+              alt="现场照片"
+              @click="previewSrc = mediaUrl(m.filePath)"
+            />
           </div>
           <p>入库照片</p>
           <div class="media-grid">
-            <img v-for="m in mediaOf('PARK')" :key="m.id" :src="mediaUrl(m.filePath)" alt="入库照片" />
+            <img
+              v-for="m in mediaOf('PARK')"
+              :key="m.id"
+              :src="mediaUrl(m.filePath)"
+              alt="入库照片"
+              @click="previewSrc = mediaUrl(m.filePath)"
+            />
           </div>
           <p>出场照片</p>
           <div class="media-grid">
-            <img v-for="m in mediaOf('OUT')" :key="m.id" :src="mediaUrl(m.filePath)" alt="出场照片" />
+            <img
+              v-for="m in mediaOf('OUT')"
+              :key="m.id"
+              :src="mediaUrl(m.filePath)"
+              alt="出场照片"
+              @click="previewSrc = mediaUrl(m.filePath)"
+            />
           </div>
           <label class="upload-line">
             补传照片
@@ -408,9 +466,13 @@
           </label>
         </div>
         <div class="modal-actions">
-          <button type="button" class="secondary" @click="viewRow = null">关闭</button>
+          <button type="button" class="secondary" @click="closeView">关闭</button>
         </div>
       </div>
+    </div>
+
+    <div v-if="previewSrc" class="modal photo-preview" @click.self="previewSrc = ''">
+      <img :src="previewSrc" alt="照片预览" />
     </div>
 
     <div v-if="outRow" class="modal" @click.self="outRow = null">
@@ -422,8 +484,8 @@
           <input v-model="outTime" type="datetime-local" required />
         </label>
         <label>
-          出场照片
-          <input type="file" accept="image/*" @change="onOutFile" />
+          <span>出场照片 <span class="req">*</span></span>
+          <input type="file" accept="image/*" required @change="onOutFile" />
         </label>
         <p v-if="actionError" class="error">{{ actionError }}</p>
         <div class="modal-actions">
@@ -436,7 +498,7 @@
     <div v-if="clearRow" class="modal" @click.self="clearRow = null">
       <form class="modal-card" @submit.prevent="submitClear">
         <h2>清理</h2>
-        <p>清理「{{ clearRow.plateNo }}」。未出场车辆也可以直接清理，清理后不可再编辑。</p>
+        <p>清理「{{ clearRow.plateNo }}」。车辆出库后才可清理，清理后不可再编辑。</p>
         <label>
           清理时间
           <input v-model="clearTime" type="datetime-local" required />
@@ -455,6 +517,8 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import {
   listDetains,
+  exportDetains,
+  allocateEntryNo,
   checkInDetain,
   updateDetain,
   checkOutDetain,
@@ -463,6 +527,7 @@ import {
   listDetainMedia,
   uploadDetainMedia
 } from '../../api/detain'
+import { getMeApi } from '../../api/auth'
 import { listParkings, listParkingAreas } from '../../api/parking'
 import { listLegacyDetainOptions } from '../../api/dict'
 import PaginationBar from '../../components/PaginationBar.vue'
@@ -471,6 +536,7 @@ const vehicles = ref([])
 const pagination = reactive({ page: 1, size: 10, total: 0 })
 const parkingLots = ref([])
 const loading = ref(false)
+const exporting = ref(false)
 const error = ref('')
 const formVisible = ref(false)
 const formError = ref('')
@@ -523,6 +589,7 @@ const enabledVehicleColors = ref([])
 const brandOptions = ref([])
 const viewRow = ref(null)
 const viewMedias = ref([])
+const previewSrc = ref('')
 const uploadBizType = ref('OUT')
 const outRow = ref(null)
 const outTime = ref('')
@@ -534,6 +601,8 @@ const actionError = ref('')
 
 const formAreas = ref([])
 const formMedias = ref([])
+const sceneFiles = ref([])
+const parkFiles = ref([])
 
 const statusLabels = {
   IN_YARD: '未出场',
@@ -679,7 +748,7 @@ function resetForm() {
   form.vehicleType = ''
   form.vehicleColor = ''
   form.mileage = ''
-  form.importantEquipment = ''
+  form.importantEquipment = '无'
   form.hasKey = ''
   form.keyNo = ''
   form.parkingLotId = ''
@@ -692,12 +761,54 @@ function resetForm() {
   form.rescuerName = ''
   form.rescueReason = ''
   form.rescueMethod = ''
-  form.rescueTime = ''
+  form.rescueTime = nowLocal()
   form.rescueAddress = ''
   form.remark = ''
   formAreas.value = []
   formMedias.value = []
+  clearLocalPhotos()
   formError.value = ''
+}
+
+function clearLocalPhotos() {
+  for (const item of [...sceneFiles.value, ...parkFiles.value]) {
+    URL.revokeObjectURL(item.url)
+  }
+  sceneFiles.value = []
+  parkFiles.value = []
+}
+
+function closeForm() {
+  clearLocalPhotos()
+  formVisible.value = false
+}
+
+function mediaOfForm(bizType) {
+  return formMedias.value.filter((item) => item.bizType === bizType)
+}
+
+function onPickPhotos(kind, event) {
+  const files = Array.from(event.target.files || [])
+  event.target.value = ''
+  const target = kind === 'scene' ? sceneFiles : parkFiles
+  for (const file of files) {
+    target.value.push({ file, url: URL.createObjectURL(file) })
+  }
+}
+
+function removeLocalPhoto(kind, index) {
+  const target = kind === 'scene' ? sceneFiles : parkFiles
+  const [removed] = target.value.splice(index, 1)
+  if (removed) URL.revokeObjectURL(removed.url)
+}
+
+async function uploadPickedPhotos(detainId) {
+  for (const item of sceneFiles.value) {
+    await uploadDetainMedia(detainId, item.file, 'SCENE')
+  }
+  for (const item of parkFiles.value) {
+    await uploadDetainMedia(detainId, item.file, 'PARK')
+  }
 }
 
 function resetFilters() {
@@ -755,21 +866,61 @@ async function loadDictOptions() {
   }
 }
 
+function currentFilterParams() {
+  const params = {}
+  if (filters.plateNo) params.plateNo = filters.plateNo
+  if (filters.detainNo) params.detainNo = filters.detainNo
+  if (filters.status) params.status = filters.status
+  if (filters.parkingLotId) params.parkingLotId = Number(filters.parkingLotId)
+  if (filters.detainDept) params.detainDept = filters.detainDept
+  if (filters.rescuerName) params.rescuerName = filters.rescuerName
+  if (filters.inTimeFrom) params.inTimeFrom = toApiTime(filters.inTimeFrom)
+  if (filters.inTimeTo) params.inTimeTo = toApiTime(filters.inTimeTo)
+  if (filters.outTimeFrom) params.outTimeFrom = toApiTime(filters.outTimeFrom)
+  if (filters.outTimeTo) params.outTimeTo = toApiTime(filters.outTimeTo)
+  return params
+}
+
+async function onExport() {
+  error.value = ''
+  exporting.value = true
+  try {
+    const res = await exportDetains(currentFilterParams())
+    const blob = res.data
+    const header = String(res.headers?.['content-type'] || res.headers?.['Content-Type'] || '')
+    const blobType = blob?.type || ''
+    if (/json/i.test(header) || /json/i.test(blobType)) {
+      try {
+        const body = JSON.parse(await blob.text())
+        error.value = body.message || '导出失败'
+      } catch (_) {
+        error.value = '导出失败'
+      }
+      return
+    }
+    const stamp = new Date()
+    const p = (n) => String(n).padStart(2, '0')
+    const filename = `detain_${stamp.getFullYear()}${p(stamp.getMonth() + 1)}${p(stamp.getDate())}_${p(stamp.getHours())}${p(stamp.getMinutes())}${p(stamp.getSeconds())}.xlsx`
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = filename
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    URL.revokeObjectURL(url)
+  } catch (e) {
+    error.value = e.response?.data?.message || e.message || '导出失败'
+  } finally {
+    exporting.value = false
+  }
+}
+
 async function loadList() {
   loading.value = true
   error.value = ''
   try {
-    const params = { page: pagination.page, size: pagination.size }
-    if (filters.plateNo) params.plateNo = filters.plateNo
-    if (filters.detainNo) params.detainNo = filters.detainNo
-    if (filters.status) params.status = filters.status
-    if (filters.parkingLotId) params.parkingLotId = Number(filters.parkingLotId)
-    if (filters.detainDept) params.detainDept = filters.detainDept
-    if (filters.rescuerName) params.rescuerName = filters.rescuerName
-    if (filters.inTimeFrom) params.inTimeFrom = toApiTime(filters.inTimeFrom)
-    if (filters.inTimeTo) params.inTimeTo = toApiTime(filters.inTimeTo)
-    if (filters.outTimeFrom) params.outTimeFrom = toApiTime(filters.outTimeFrom)
-    if (filters.outTimeTo) params.outTimeTo = toApiTime(filters.outTimeTo)
+    const params = { page: pagination.page, size: pagination.size, ...currentFilterParams() }
     const res = await listDetains(params)
     vehicles.value = res.data?.list || []
     pagination.total = res.data?.total ?? 0
@@ -786,10 +937,19 @@ async function loadList() {
   }
 }
 
-function openCreate() {
+async function openCreate() {
   editingId.value = null
   resetForm()
   formVisible.value = true
+  try {
+    const [me, no] = await Promise.all([getMeApi(), allocateEntryNo()])
+    const profile = me.data || {}
+    form.rescuerName = profile.realName || profile.username || ''
+    form.entryNo = no.data?.entryNo || ''
+    if (!form.entryNo) formError.value = '入场编号生成失败'
+  } catch (e) {
+    formError.value = e.response?.data?.message || e.message || '入场编号生成失败'
+  }
 }
 
 function openEdit(row) {
@@ -826,7 +986,7 @@ function openEdit(row) {
 
 function payload() {
   const data = {
-    plateNo: form.plateNo,
+    plateNo: form.plateNo || '无',
     vehicleType: form.vehicleType || null,
     brandModel: form.brandModel || null,
     vehicleColor: form.vehicleColor || null,
@@ -857,25 +1017,67 @@ function payload() {
   return data
 }
 
+function missingRequiredField() {
+  if (!form.detainNo) return '请填写扣押编码'
+  if (!form.vehicleType) return '请选择车辆类型'
+  if (!form.vehicleColor) return '请选择车辆颜色'
+  if (!form.detainDept) return '请选择扣押部门'
+  if (!form.rescueMethod) return '请选择施救方式'
+  if (!form.rescueAddress) return '请填写施救地点'
+  if (!form.parkingLotId) return '请选择停放场地'
+  if (!form.parkingAreaId) return '请选择停放区域'
+  return ''
+}
+
 async function onSubmit() {
   formError.value = ''
+  const missing = missingRequiredField()
+  if (missing) {
+    formError.value = missing
+    return
+  }
+  if (!editingId.value && !form.entryNo) {
+    formError.value = '入场编号尚未生成'
+    return
+  }
   saving.value = true
+  let createdId = null
   try {
     if (editingId.value) {
       await updateDetain(editingId.value, payload())
+      await uploadPickedPhotos(editingId.value)
     } else {
-      await checkInDetain({ ...payload(), detainNo: form.detainNo })
+      const res = await checkInDetain({
+        ...payload(),
+        detainNo: form.detainNo,
+        entryNo: form.entryNo
+      })
+      createdId = res.data?.id || null
+      if (createdId) await uploadPickedPhotos(createdId)
     }
-    formVisible.value = false
+    closeForm()
     await loadList()
   } catch (e) {
-    formError.value = e.response?.data?.message || e.message || '保存失败'
+    const message = e.response?.data?.message || e.message || '保存失败'
+    if (createdId) {
+      closeForm()
+      error.value = `已入库，但照片上传失败：${message}`
+      await loadList()
+    } else {
+      formError.value = message
+    }
   } finally {
     saving.value = false
   }
 }
 
+function closeView() {
+  previewSrc.value = ''
+  viewRow.value = null
+}
+
 async function openView(row) {
+  previewSrc.value = ''
   viewRow.value = row
   uploadBizType.value = 'OUT'
   viewMedias.value = []
@@ -913,13 +1115,15 @@ function onOutFile(event) {
 
 async function submitOut() {
   if (!outRow.value || acting.value) return
-  acting.value = true
   actionError.value = ''
+  if (!outFile.value) {
+    actionError.value = '请上传出场照片'
+    return
+  }
+  acting.value = true
   try {
+    await uploadDetainMedia(outRow.value.id, outFile.value, 'OUT')
     await checkOutDetain(outRow.value.id, { outTime: toApiTime(outTime.value) })
-    if (outFile.value) {
-      await uploadDetainMedia(outRow.value.id, outFile.value, 'OUT')
-    }
     outRow.value = null
     await loadList()
   } catch (e) {
@@ -930,6 +1134,10 @@ async function submitOut() {
 }
 
 function openClear(row) {
+  if (!row || row.status !== 'OUT') {
+    error.value = '车辆出库后才可清理'
+    return
+  }
   clearRow.value = row
   clearTime.value = nowLocal()
   actionError.value = ''
@@ -937,6 +1145,10 @@ function openClear(row) {
 
 async function submitClear() {
   if (!clearRow.value || acting.value) return
+  if (clearRow.value.status !== 'OUT') {
+    actionError.value = '车辆出库后才可清理'
+    return
+  }
   acting.value = true
   actionError.value = ''
   try {
@@ -969,6 +1181,12 @@ onMounted(async () => {
 </script>
 
 <style scoped>
+.header-actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-shrink: 0;
+}
+
 .filters {
   display: flex;
   flex-wrap: wrap;
@@ -1030,6 +1248,68 @@ onMounted(async () => {
   overflow: auto;
 }
 
+.detain-form {
+  width: min(720px, calc(100vw - 2rem));
+}
+
+.form-hint,
+.form-section,
+.media-block p {
+  margin: 0;
+}
+
+.form-hint {
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+}
+
+.form-section {
+  margin-top: 0.35rem;
+  font-size: 0.9rem;
+  font-weight: 650;
+  color: var(--text);
+}
+
+.req {
+  color: #d14343;
+}
+
+.media-block {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+
+.detain-form textarea {
+  padding: 0.5rem 0.65rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  font-family: inherit;
+  font-size: 0.875rem;
+  color: var(--text);
+  resize: vertical;
+}
+
+.thumb-wrap {
+  position: relative;
+}
+
+.thumb-del {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  line-height: 22px;
+}
+
 .media-readonly {
   margin: 0.5rem 0 0.75rem;
   font-size: 0.85rem;
@@ -1049,6 +1329,23 @@ onMounted(async () => {
   object-fit: cover;
   border-radius: 6px;
   border: 1px solid var(--border-strong);
+}
+
+.media-readonly .media-grid img {
+  cursor: pointer;
+}
+
+.photo-preview {
+  align-items: center;
+  padding: 2rem 1rem;
+  z-index: 1100;
+}
+
+.photo-preview img {
+  max-width: min(920px, 100%);
+  max-height: 86vh;
+  border-radius: 8px;
+  box-shadow: 0 12px 40px rgba(15, 23, 42, 0.28);
 }
 
 .table-scroll {

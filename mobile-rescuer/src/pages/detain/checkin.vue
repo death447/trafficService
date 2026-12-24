@@ -16,13 +16,13 @@
         <BrandPicker v-model="form.brandModel" :brands="brands" placeholder="请选择或填写厂牌型号" />
       </view>
       <view class="field">
-        <view class="field-label">车辆类型</view>
+        <view class="field-label">车辆类型 *</view>
         <picker mode="selector" :range="typeNames" @change="onPick('vehicleType', typeNames, $event)">
           <view class="field-input picker-value" :class="{ placeholder: !form.vehicleType }">{{ form.vehicleType || '请选择车辆类型' }}</view>
         </picker>
       </view>
       <view class="field">
-        <view class="field-label">车辆颜色</view>
+        <view class="field-label">车辆颜色 *</view>
         <picker mode="selector" :range="colorNames" @change="onPick('vehicleColor', colorNames, $event)">
           <view class="field-input picker-value" :class="{ placeholder: !form.vehicleColor }">{{ form.vehicleColor || '请选择车辆颜色' }}</view>
         </picker>
@@ -44,7 +44,7 @@
       </view>
       <view class="section">施救信息</view>
       <view class="field">
-        <view class="field-label">扣押部门</view>
+        <view class="field-label">扣押部门 *</view>
         <picker mode="selector" :range="deptNames" :disabled="!deptNames.length" @change="onDeptPick">
           <view class="field-input picker-value" :class="{ placeholder: !form.detainDept }">
             {{ form.detainDept || (deptNames.length ? '请选择扣押部门' : '暂无配置') }}
@@ -62,7 +62,7 @@
         </picker>
       </view>
       <view class="field">
-        <view class="field-label">施救方式</view>
+        <view class="field-label">施救方式 *</view>
         <picker mode="selector" :range="methodNames" @change="onPick('rescueMethod', methodNames, $event)">
           <view class="field-input picker-value" :class="{ placeholder: !form.rescueMethod }">{{ form.rescueMethod || '请选择施救方式' }}</view>
         </picker>
@@ -79,7 +79,7 @@
         </view>
       </view>
       <view class="field">
-        <view class="field-label">施救地点</view>
+        <view class="field-label">施救地点 *</view>
         <view class="loc-row">
           <input class="field-input grow" v-model="form.rescueAddress" placeholder="请填写施救地点" />
           <view class="loc-btn" :class="{ 'btn-disabled': locating }" @click.stop="fillLocation">{{ locating ? '定位中' : '定位' }}</view>
@@ -109,7 +109,7 @@
         </picker>
       </view>
       <view class="field">
-        <view class="field-label">停放区域</view>
+        <view class="field-label">停放区域 *</view>
         <picker mode="selector" :range="areaNames" :disabled="!areaNames.length" @change="onAreaPick">
           <view class="field-input picker-value" :class="{ placeholder: !areaLabel }">
             {{ areaLabel || (form.parkingLotId ? (areaNames.length ? '请选择停放区域' : '该场暂无区域') : '请先选择停车场') }}
@@ -152,6 +152,7 @@ import BrandPicker from '../../components/BrandPicker.vue'
 import { chooseImage } from '../../utils/chooseImage.js'
 import { hasAmapKey, loadAmap } from '../../utils/amap.js'
 import { getCurrentFix } from '../../utils/locateCurrent.js'
+import { missingCheckinField } from '../../utils/checkinRequired.js'
 import { getUserState } from '../../stores/user'
 import { requirePageAccess } from '../../utils/guard.js'
 
@@ -371,12 +372,9 @@ async function onSubmit() {
   if (submitting.value) return
   const detainNo = form.detainNo.trim()
   const plateNo = form.plateNo.trim() || '无'
-  if (!detainNo) {
-    uni.showToast({ title: '请填写强制扣押凭证编码', icon: 'none' })
-    return
-  }
-  if (!form.parkingLotId) {
-    uni.showToast({ title: '请选择停车场', icon: 'none' })
+  const missing = missingCheckinField(form)
+  if (missing) {
+    uni.showToast({ title: missing, icon: 'none' })
     return
   }
   submitting.value = true

@@ -153,7 +153,7 @@ export async function dingTalkChooseImage({ count = 1, sourceType = ['camera', '
  */
 export async function dingTalkScanQrCode() {
   await ensureDingTalkReady()
-  const res = await dd.biz.util.scan({ type: 'qrCode' })
+  const res = await dd.biz.util.scan({ type: 'all' })
   const text = String(res?.text || res?.code || '').trim()
   if (!text) throw new Error('empty')
   return text

@@ -82,7 +82,7 @@ async function onScan() {
   } catch (e) {
     const msg = (e && e.message) || ''
     if (msg !== 'cancel') {
-      uni.showToast({ title: msg === 'empty' ? '未识别到二维码' : '扫码失败', icon: 'none' })
+      uni.showToast({ title: msg === 'empty' ? '未识别到条形码或二维码' : '扫码失败', icon: 'none' })
     }
   } finally {
     scanning.value = false

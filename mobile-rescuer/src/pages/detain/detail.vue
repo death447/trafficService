@@ -77,7 +77,6 @@
         />
       </view>
       <view v-else class="muted">暂无</view>
-      <view class="btn-ghost" @click="addOutPhoto">补传出场照</view>
     </view>
     <view v-if="canOut" class="card">
       <view class="section">车辆出场</view>
@@ -85,7 +84,18 @@
       <view class="field-label">出场时间</view>
       <input class="field-input" type="datetime-local" v-model="outTime" />
       <view class="line">经办人：{{ operatorName || '当前账号' }}</view>
-      <view class="field-label">出场照片 {{ pendingOutPhotos.length }} 张</view>
+      <view class="field-label">出场照片 *</view>
+      <view class="line">已选 {{ pendingOutPhotos.length }} 张</view>
+      <view class="media-grid" v-if="pendingOutPhotos.length">
+        <image
+          v-for="(path, index) in pendingOutPhotos"
+          :key="path + index"
+          class="thumb"
+          :src="path"
+          mode="aspectFill"
+          @click="previewPending(index)"
+        />
+      </view>
       <view class="btn-ghost" @click="addPendingOut">拍照或相册</view>
     </view>
     <view v-if="canOut" class="btn-danger" :class="{ 'btn-disabled': submitting }" @click="onOut">
@@ -125,10 +135,7 @@ const notFound = ref(false)
 
 const perms = ref(getUserState().permissions || [])
 const canOut = computed(() => record.value?.status === 'IN_YARD' && perms.value.includes('detain:out'))
-const canClear = computed(() => {
-  const status = record.value?.status
-  return (status === 'IN_YARD' || status === 'OUT') && perms.value.includes('detain:clear')
-})
+const canClear = computed(() => record.value?.status === 'OUT' && perms.value.includes('detain:clear'))
 const canDelete = computed(() => record.value?.status === 'IN_YARD' && perms.value.includes('detain:delete'))
 const sceneMedias = computed(() => medias.value.filter((m) => m.bizType === 'SCENE'))
 const parkMedias = computed(() => medias.value.filter((m) => m.bizType === 'PARK'))
@@ -188,6 +195,10 @@ function reasonText(v) {
 function preview(list, filePath) {
   const urls = list.map((m) => mediaUrl(m.filePath))
   uni.previewImage({ urls, current: mediaUrl(filePath) })
+}
+
+function previewPending(index) {
+  uni.previewImage({ urls: pendingOutPhotos.value, current: pendingOutPhotos.value[index] })
 }
 
 onLoad((q) => {
@@ -251,6 +262,10 @@ async function load() {
 
 function onOut() {
   if (!canOut.value || submitting.value) return
+  if (!pendingOutPhotos.value.length && !outMedias.value.length) {
+    uni.showToast({ title: '请上传出场照片', icon: 'none' })
+    return
+  }
   uni.showModal({
     title: '确认出库？',
     content: record.value?.plateNo ? `将「${record.value.plateNo}」出库` : '',
@@ -274,10 +289,15 @@ function onOut() {
 }
 
 function onClear() {
-  if (!canClear.value || submitting.value) return
+  if (submitting.value) return
+  if (record.value?.status !== 'OUT') {
+    uni.showToast({ title: '车辆出库后才可清理', icon: 'none' })
+    return
+  }
+  if (!canClear.value) return
   uni.showModal({
     title: '确认清理？',
-    content: '清理后不能再编辑。未出场车辆也可以直接清理。',
+    content: '清理后不能再编辑。车辆出库后才可清理。',
     success: async (r) => {
       if (!r.confirm) return
       submitting.value = true
@@ -315,17 +335,6 @@ async function addPendingOut() {
   try {
     const paths = await chooseImage({ count: 3 })
     pendingOutPhotos.value = pendingOutPhotos.value.concat(paths || [])
-  } catch (_) {}
-}
-
-async function addOutPhoto() {
-  if (!id.value) return
-  try {
-    const paths = await chooseImage({ count: 3 })
-    for (const path of paths || []) {
-      await uploadDetainMedia(id.value, path, 'OUT')
-    }
-    await load()
   } catch (_) {}
 }
 </script>

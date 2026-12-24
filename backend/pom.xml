@@ -96,7 +96,22 @@
             <artifactId>poi-ooxml</artifactId>
             <version>5.2.5</version>
         </dependency>
+
+        <!-- HEIC/HEIF decode so iPhone photos can be stored as JPEG -->
+        <dependency>
+            <groupId>com.aspose</groupId>
+            <artifactId>openize-heic</artifactId>
+            <version>26.5</version>
+        </dependency>
     </dependencies>
+
+    <repositories>
+        <repository>
+            <id>AsposeJavaRepo</id>
+            <name>Aspose Java Repository</name>
+            <url>https://releases.aspose.com/java/repo/</url>
+        </repository>
+    </repositories>
 
     <build>
         <plugins>
