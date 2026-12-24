@@ -53,8 +53,6 @@ VITE_API_BASE=http://localhost:8080/api
 
 双权限账号一次只进一套工作台。**换工作台必须退出登录再选**；「我的」不提供切换入口。单权限账号跳过选择页。
 
-登录页提示：`towdriver / parkingadmin / trafficpolice / admin123`。
-
 ## 功能页
 
 **施救工作台**（`workspace=rescuer`）

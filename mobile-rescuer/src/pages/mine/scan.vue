@@ -17,6 +17,7 @@ import { onLoad, onReady, onUnload, onHide } from '@dcloudio/uni-app'
 import { Html5Qrcode, Html5QrcodeSupportedFormats } from 'html5-qrcode'
 import { chooseImage } from '../../utils/chooseImage.js'
 import { canUseLiveCamera, readLiveCameraEnv } from '../../utils/liveCamera.js'
+import { decodeScanFile } from '../../utils/scanImage.js'
 
 const scanFormats = [
   Html5QrcodeSupportedFormats.QR_CODE,
@@ -132,7 +133,7 @@ async function decodePath(path) {
       useBarCodeDetectorIfSupported: true
     })
     scanner = reader
-    const decoded = await reader.scanFile(file, true)
+    const decoded = await decodeScanFile(reader, file)
     await emitSuccess(decoded)
   } catch (_) {
     status.value = '未识别到条形码或二维码，请重试或手输'
@@ -143,6 +144,11 @@ async function decodePath(path) {
   }
 }
 
+function isChooseCancel(error) {
+  const message = String((error && (error.errMsg || error.message)) || error || '')
+  return /cancel/i.test(message)
+}
+
 async function onCapture() {
   try {
     const paths = await chooseImage({
@@ -151,7 +157,11 @@ async function onCapture() {
       sourceType: ['camera']
     })
     await decodePath(paths[0])
-  } catch (_) {}
+  } catch (error) {
+    if (isChooseCancel(error)) return
+    if (String((error && error.message) || '').includes('HEIC')) return
+    uni.showToast({ title: '拍照失败，请重试', icon: 'none' })
+  }
 }
 
 async function onPickImage() {
@@ -162,7 +172,11 @@ async function onPickImage() {
       sourceType: ['album']
     })
     await decodePath(paths[0])
-  } catch (_) {}
+  } catch (error) {
+    if (isChooseCancel(error)) return
+    if (String((error && error.message) || '').includes('HEIC')) return
+    uni.showToast({ title: '选图失败，请重试', icon: 'none' })
+  }
 }
 
 async function pathToFile(path) {

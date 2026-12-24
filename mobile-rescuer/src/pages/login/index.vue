@@ -20,7 +20,6 @@
       <view class="btn-primary" :class="{ 'btn-disabled': loading }" @click="onLogin">
         {{ loading ? '登录中…' : '登录' }}
       </view>
-      <view class="hint muted">towdriver / parkingadmin / trafficpolice / admin123</view>
     </view>
   </view>
 </template>
@@ -38,8 +37,8 @@ import { isDingTalk } from '../../utils/dingtalk/env.js'
 import { ensureDingTalkReady } from '../../utils/dingtalk/jsapi.js'
 import { requestDingTalkAuthCode } from '../../utils/dingtalk/auth.js'
 
-const username = ref('towdriver')
-const password = ref('admin123')
+const username = ref('')
+const password = ref('')
 const loading = ref(false)
 const ssoPending = ref(false)
 const ssoCancelled = ref(false)
@@ -137,10 +136,6 @@ async function onLogin() {
 }
 .form {
   padding: 36rpx 28rpx;
-}
-.hint {
-  margin-top: 28rpx;
-  text-align: center;
 }
 .sso-status {
   text-align: center;
