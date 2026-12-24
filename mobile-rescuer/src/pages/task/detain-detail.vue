@@ -20,6 +20,7 @@
       <view class="line">行驶里程：{{ record.mileage || '-' }}</view>
       <view class="line">重要装备：{{ record.importantEquipment || '-' }}</view>
       <view class="line">有无钥匙：{{ keyText(record.hasKey) }}</view>
+      <view class="line">钥匙编号：{{ record.keyNo || '-' }}</view>
     </view>
 
     <view class="card">
@@ -37,8 +38,11 @@
       <view class="line">停放场地：{{ record.parkingLotName || '-' }}</view>
       <view class="line">停放区域：{{ record.parkingAreaName || '-' }}</view>
       <view class="line">车位编号：{{ record.stallNo || '-' }}</view>
+      <view class="line">原区域：{{ record.sourceArea || '-' }}</view>
       <view class="line">入库时间：{{ formatTime(record.inTime) }}</view>
-      <view class="line" v-if="record.outTime">出库时间：{{ formatTime(record.outTime) }}</view>
+      <view class="line">出场时间：{{ formatTime(record.outTime) }}</view>
+      <view class="line">清理时间：{{ formatTime(record.clearedAt) }}</view>
+      <view class="line">经办人员：入库 {{ record.operatorInName || '-' }} · 出场 {{ record.operatorOutName || '-' }}</view>
       <view class="line">关联工单号：{{ record.orderNo || orderId || '-' }}</view>
       <view class="line">备注：{{ record.remark || '-' }}</view>
     </view>
@@ -57,7 +61,7 @@
       </view>
       <view v-else class="muted">暂无</view>
 
-      <view class="section-title" style="margin-top: 24rpx">停放照片</view>
+      <view class="section-title" style="margin-top: 24rpx">入场照片</view>
       <view class="media-grid" v-if="parkMedias.length">
         <image
           v-for="m in parkMedias"
@@ -69,10 +73,23 @@
         />
       </view>
       <view v-else class="muted">暂无</view>
+
+      <view class="section-title" style="margin-top: 24rpx">出场照片</view>
+      <view class="media-grid" v-if="outMedias.length">
+        <image
+          v-for="m in outMedias"
+          :key="'o' + m.id"
+          class="thumb"
+          :src="mediaUrl(m.filePath)"
+          mode="aspectFill"
+          @click="preview(outMedias, m.filePath)"
+        />
+      </view>
+      <view v-else class="muted">暂无</view>
     </view>
 
     <view v-if="canEdit" class="btn-primary" @click="goEdit">编辑入库信息</view>
-    <view v-else-if="record.status !== 'IN_YARD'" class="muted center-tip">已出库/已清理的记录不可编辑</view>
+    <view v-else-if="record.status !== 'IN_YARD'" class="muted center-tip">已出场/已清理的记录不可编辑</view>
     <view class="btn-ghost" style="margin-top: 24rpx" @click="goBack">返回</view>
   </view>
 
@@ -102,6 +119,7 @@ const notFound = ref(false)
 const canEdit = computed(() => record.value?.status === 'IN_YARD' && !readonly.value)
 const sceneMedias = computed(() => (medias.value || []).filter((m) => m.bizType === 'SCENE'))
 const parkMedias = computed(() => (medias.value || []).filter((m) => m.bizType === 'PARK'))
+const outMedias = computed(() => (medias.value || []).filter((m) => m.bizType === 'OUT'))
 
 function formatTime(value) {
   if (!value) return '-'
@@ -109,14 +127,14 @@ function formatTime(value) {
 }
 
 function statusText(status) {
-  const map = { IN_YARD: '在库', OUT: '已出库', CLEARED: '已清理' }
+  const map = { IN_YARD: '未出场', OUT: '已出场', CLEARED: '已清理' }
   return map[status] || status || '-'
 }
 
 function keyText(v) {
   if (v === 'YES') return '有'
   if (v === 'NO') return '无'
-  return '-'
+  return v || '-'
 }
 
 function reasonText(v) {

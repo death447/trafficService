@@ -3,14 +3,18 @@ package com.example.backend.service;
 import com.example.backend.dto.ActiveDispatchSummary;
 import com.example.backend.dto.DetainInRequest;
 import com.example.backend.dto.DetainUpdateRequest;
+import com.example.backend.dto.LegacyDetainOptions;
 import com.example.backend.entity.DetainMedia;
 import com.example.backend.entity.DetainedVehicle;
 import com.example.backend.entity.DispatchAccidentVehicle;
 import com.example.backend.entity.DispatchMedia;
 import com.example.backend.entity.DispatchOrder;
 import com.example.backend.entity.ParkingLot;
+import com.example.backend.common.PageParams;
 import com.example.backend.mapper.DetainMediaMapper;
 import com.example.backend.mapper.DetainedVehicleMapper;
+import com.example.backend.mapper.RoleDetainDeptMapper;
+import com.example.backend.security.CustomUserDetails;
 import com.example.backend.mapper.DispatchAccidentVehicleMapper;
 import com.example.backend.mapper.DispatchMediaMapper;
 import com.example.backend.mapper.DispatchOrderMapper;
@@ -21,17 +25,27 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.time.LocalDateTime;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 class DetainedVehicleServiceTest {
     @Mock DetainedVehicleMapper detainedVehicleMapper;
+    @Mock RoleDetainDeptMapper roleDetainDeptMapper;
+    @Mock JlLegacyService jlLegacyService;
+    @Mock com.example.backend.mapper.ParkingLotMapper parkingLotMapper;
     @Mock ParkingLotService parkingLotService;
     @Mock ParkingAreaService parkingAreaService;
     @Mock DispatchOrderMapper dispatchOrderMapper;
@@ -141,10 +155,71 @@ class DetainedVehicleServiceTest {
     }
 
     @Test
-    void clearRejectsWhenStillInYard() {
-        when(detainedVehicleMapper.findById(1L)).thenReturn(inYard(1L, "粤B1"));
-        RuntimeException ex = assertThrows(RuntimeException.class, () -> service.clear(1L));
-        assertTrue(ex.getMessage().contains("出库") || ex.getMessage().contains("清理"));
+    void clearFromInYardSetsClearedWithoutOutTime() {
+        DetainedVehicle v = inYard(1L, "粤B1");
+        when(detainedVehicleMapper.findById(1L)).thenReturn(v);
+        when(detainedVehicleMapper.update(any())).thenReturn(1);
+        LocalDateTime clearedAt = LocalDateTime.of(2026, 12, 16, 15, 0);
+        assertTrue(service.clear(1L, clearedAt));
+        assertEquals("CLEARED", v.getStatus());
+        assertEquals(clearedAt, v.getClearedAt());
+        assertNull(v.getOutTime());
+    }
+
+    @Test
+    void checkInAllowsRepeatedPlaceholderPlate() {
+        DetainInRequest req = baseIn();
+        req.setDetainNo("DV-NONE");
+        req.setPlateNo(" 无牌 ");
+        when(detainedVehicleMapper.findByDetainNo("DV-NONE")).thenReturn(null);
+        when(detainedVehicleMapper.insert(any(DetainedVehicle.class))).thenReturn(1);
+        DetainedVehicle created = service.checkIn(req, 4L);
+        assertEquals("无牌", created.getPlateNo());
+        assertEquals("IN_YARD", created.getStatus());
+        verify(detainedVehicleMapper, never()).countInYardByPlateNo(any());
+    }
+
+    @Test
+    void checkInKeepsPlateTextAndStoresYardFields() {
+        DetainInRequest req = baseIn();
+        req.setPlateNo("浙F3NT86");
+        req.setKeyNo("404001");
+        req.setSourceArea("三大队");
+        LocalDateTime inTime = LocalDateTime.of(2026, 12, 16, 8, 30);
+        req.setInTime(inTime);
+        when(detainedVehicleMapper.findByDetainNo("DV-BASE")).thenReturn(null);
+        when(detainedVehicleMapper.countInYardByPlateNo("浙F3NT86")).thenReturn(0);
+        when(detainedVehicleMapper.insert(any(DetainedVehicle.class))).thenReturn(1);
+        DetainedVehicle created = service.checkIn(req, 4L);
+        assertEquals("浙F3NT86", created.getPlateNo());
+        assertEquals("404001", created.getKeyNo());
+        assertEquals("三大队", created.getSourceArea());
+        assertEquals(inTime, created.getInTime());
+    }
+
+    @Test
+    void checkOutUsesProvidedTime() {
+        DetainedVehicle v = inYard(10L, "粤B1");
+        when(detainedVehicleMapper.findById(10L)).thenReturn(v);
+        when(detainedVehicleMapper.update(any())).thenReturn(1);
+        LocalDateTime outTime = LocalDateTime.of(2026, 12, 16, 18, 0);
+        assertTrue(service.checkOut(10L, 3L, outTime));
+        assertEquals("OUT", v.getStatus());
+        assertEquals(outTime, v.getOutTime());
+    }
+
+    @Test
+    void deleteInYardRemovesRowAndRejectsOut() {
+        DetainedVehicle v = inYard(6L, "粤B1");
+        when(detainedVehicleMapper.findById(6L)).thenReturn(v);
+        when(detainMediaMapper.findByDetainId(6L)).thenReturn(List.of());
+        when(detainedVehicleMapper.deleteById(6L)).thenReturn(1);
+        service.deleteInYard(6L);
+        verify(detainedVehicleMapper).deleteById(6L);
+
+        v.setStatus("OUT");
+        RuntimeException ex = assertThrows(RuntimeException.class, () -> service.deleteInYard(6L));
+        assertTrue(ex.getMessage().contains("在库"));
     }
 
     @Test
@@ -501,6 +576,57 @@ class DetainedVehicleServiceTest {
     }
 
     @Test
+    void checkInMapsLegacyChineseReasonAndKey() {
+        DetainInRequest req = new DetainInRequest();
+        req.setDetainNo("DV-LEGACY");
+        req.setPlateNo("浙F00001");
+        req.setParkingLotId(1L);
+        req.setRescueReason("事故");
+        req.setHasKey("有");
+        ParkingLot lot = new ParkingLot();
+        lot.setId(1L);
+        lot.setStatus("ENABLED");
+        when(parkingLotService.requireEnabled(1L)).thenReturn(lot);
+        when(detainedVehicleMapper.findByDetainNo("DV-LEGACY")).thenReturn(null);
+        when(detainedVehicleMapper.countInYardByPlateNo("浙F00001")).thenReturn(0);
+        when(detainedVehicleMapper.insert(any(DetainedVehicle.class))).thenAnswer(inv -> {
+            DetainedVehicle row = inv.getArgument(0);
+            row.setId(301L);
+            return 1;
+        });
+
+        DetainedVehicle created = service.checkIn(req, 4L);
+
+        assertEquals("ACCIDENT", created.getRescueReason());
+        assertEquals("YES", created.getHasKey());
+    }
+
+    @Test
+    void updateKeepsHistoricalKeyTextAndMapsReason() {
+        DetainedVehicle v = inYard(8L, "浙F00002");
+        v.setParkingLotId(4L);
+        v.setHasKey("交警取走");
+        v.setRescueReason("事故");
+        when(detainedVehicleMapper.findById(8L)).thenReturn(v);
+        when(detainedVehicleMapper.countInYardByPlateNoExcludingId("浙F00002", 8L)).thenReturn(0);
+        when(detainedVehicleMapper.update(any())).thenReturn(1);
+
+        DetainUpdateRequest req = new DetainUpdateRequest();
+        req.setPlateNo("浙F00002");
+        req.setParkingLotId(4L);
+        req.setHasKey("交警取走");
+        req.setRescueReason("违法");
+        req.setRescueMethod("吊拖");
+        req.setVehicleType("二轮摩托");
+
+        assertTrue(service.update(8L, req));
+        assertEquals("交警取走", v.getHasKey());
+        assertEquals("ILLEGAL", v.getRescueReason());
+        assertEquals("吊拖", v.getRescueMethod());
+        assertEquals("二轮摩托", v.getVehicleType());
+    }
+
+    @Test
     void updateKeepsSameDisabledLotWithoutRequireEnabled() {
         DetainedVehicle v = inYard(7L, "粤B停用场");
         v.setParkingLotId(99L);
@@ -611,6 +737,152 @@ class DetainedVehicleServiceTest {
         assertEquals(15, created.getEntryNo().length());
     }
 
+    @Test
+    void typeDeptStatsFollowsOfficialTypesAndGroupsOtherDepts() {
+        LegacyDetainOptions options = new LegacyDetainOptions();
+        options.setTypes(List.of("轿车", "二轮摩托"));
+        when(jlLegacyService.detainOptions()).thenReturn(options);
+        when(detainedVehicleMapper.countStatus(eq("IN_YARD"), isNull())).thenReturn(3L);
+        when(detainedVehicleMapper.countStatus(eq("OUT"), isNull())).thenReturn(1L);
+        when(detainedVehicleMapper.countStatus(eq("CLEARED"), isNull())).thenReturn(0L);
+        when(detainedVehicleMapper.countByTypeAndDept(isNull(), isNull())).thenReturn(List.of(
+                statRow("轿车", "二大队", 2),
+                statRow("轿车", "", 1),
+                statRow("叉车", "福田交警大队", 1)
+        ));
+
+        Map<String, Object> stats = service.typeDeptStats();
+
+        assertEquals(4L, stats.get("total"));
+        assertEquals(List.of("一大队", "二大队", "八大队", "四大队", "七大队", "其他"), stats.get("depts"));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> rows = (List<Map<String, Object>>) stats.get("rows");
+        assertEquals(List.of("轿车", "二轮摩托", "叉车"), rows.stream().map(row -> row.get("type")).toList());
+        assertEquals(List.of(0L, 2L, 0L, 0L, 0L, 1L), rows.get(0).get("counts"));
+        assertEquals(3L, rows.get(0).get("total"));
+        assertEquals(0L, rows.get(1).get("total"));
+        assertEquals(List.of(0L, 0L, 0L, 0L, 0L, 1L), rows.get(2).get("counts"));
+        assertEquals(4L, stats.get("grandTotal"));
+    }
+
+    @Test
+    void brigadeStatsStayInsideItsDept() {
+        CustomUserDetails user = new CustomUserDetails(9L, "yidadui", "x", true, List.of());
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(user, null, List.of()));
+        try {
+            when(roleDetainDeptMapper.countUnscopedRoles(9L)).thenReturn(0);
+            when(roleDetainDeptMapper.findDeptNamesByUserId(9L)).thenReturn(List.of("一大队"));
+            when(jlLegacyService.detainOptions()).thenReturn(new LegacyDetainOptions());
+            when(detainedVehicleMapper.countStatus(anyString(), eq(List.of("一大队")))).thenReturn(1L);
+            when(detainedVehicleMapper.countByTypeAndDept(eq(List.of("一大队")), isNull())).thenReturn(List.of(
+                    statRow("轿车", "一大队", 1)
+            ));
+
+            Map<String, Object> stats = service.typeDeptStats();
+
+            assertEquals(List.of("一大队"), stats.get("depts"));
+            assertEquals(3L, stats.get("total"));
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    @Test
+    void typeDeptStatsFiltersTheTableButKeepsTheSummary() {
+        when(jlLegacyService.detainOptions()).thenReturn(new LegacyDetainOptions());
+        when(detainedVehicleMapper.countStatus(eq("IN_YARD"), isNull())).thenReturn(10L);
+        when(detainedVehicleMapper.countStatus(eq("OUT"), isNull())).thenReturn(4L);
+        when(detainedVehicleMapper.countStatus(eq("CLEARED"), isNull())).thenReturn(1L);
+        when(detainedVehicleMapper.countByTypeAndDept(isNull(), eq("OUT"))).thenReturn(List.of(
+                statRow("轿车", "二大队", 3)
+        ));
+
+        Map<String, Object> stats = service.typeDeptStats("OUT");
+
+        assertEquals(15L, stats.get("total"));
+        assertEquals(10L, stats.get("inYard"));
+        assertEquals(4L, stats.get("out"));
+        assertEquals(1L, stats.get("cleared"));
+        assertEquals("OUT", stats.get("status"));
+        assertEquals(3L, stats.get("grandTotal"));
+    }
+
+    @Test
+    void parkingYardsListEnabledLotsAndKeepJinlongOrder() {
+        ParkingLot futian = lot(1L, "福田扣留场", "ENABLED");
+        ParkingLot spare = lot(3L, "罗湖备用场", "DISABLED");
+        ParkingLot first = lot(4L, "一号停车场", "ENABLED");
+        ParkingLot second = lot(5L, "二号停车场", "ENABLED");
+        when(parkingLotMapper.findAll()).thenReturn(List.of(futian, spare, second, first));
+        when(detainedVehicleMapper.countByLotAndStatus(isNull())).thenReturn(List.of(
+                lotRow(4L, "IN_YARD", 3),
+                lotRow(4L, "OUT", 1),
+                lotRow(null, "CLEARED", 2)
+        ));
+
+        List<Map<String, Object>> yards = service.parkingYards();
+
+        assertEquals(List.of("一号停车场", "二号停车场", "福田扣留场", "未填场地"),
+                yards.stream().map(row -> row.get("name")).toList());
+        assertEquals(3L, yards.get(0).get("inYard"));
+        assertEquals(1L, yards.get(0).get("out"));
+        assertEquals(4L, yards.get(0).get("total"));
+        assertEquals(0L, yards.get(1).get("total"));
+        assertEquals(Boolean.TRUE, yards.get(3).get("missingLot"));
+        assertEquals(2L, yards.get(3).get("cleared"));
+    }
+
+    @Test
+    void brigadeUserOnlySeesItsDept() {
+        CustomUserDetails user = new CustomUserDetails(9L, "yidadui", "x", true, List.of());
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(user, null, List.of()));
+        try {
+            when(roleDetainDeptMapper.countUnscopedRoles(9L)).thenReturn(0);
+            when(roleDetainDeptMapper.findDeptNamesByUserId(9L)).thenReturn(List.of("一大队"));
+            when(detainedVehicleMapper.count(isNull(), isNull(), isNull(), isNull(), isNull(), isNull(),
+                    isNull(), isNull(), isNull(), isNull(), isNull(), eq(List.of("一大队")))).thenReturn(0L);
+            when(detainedVehicleMapper.selectPage(isNull(), isNull(), isNull(), isNull(), isNull(), isNull(),
+                    isNull(), isNull(), isNull(), isNull(), isNull(), eq(List.of("一大队")), eq(0), eq(10)))
+                    .thenReturn(List.of());
+            when(detainedVehicleMapper.countStatus(anyString(), eq(List.of("一大队")))).thenReturn(0L);
+
+            service.list(null, null, null, null, null, null, null, null, null, null, null, PageParams.normalize(1, 10));
+
+            DetainedVehicle other = inYard(5L, "浙F00009");
+            other.setDetainDept("二大队");
+            when(detainedVehicleMapper.findById(5L)).thenReturn(other);
+            assertNull(service.findById(5L));
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    private static Map<String, Object> statRow(String type, String dept, long cnt) {
+        Map<String, Object> row = new HashMap<>();
+        row.put("typeName", type);
+        row.put("deptName", dept);
+        row.put("cnt", cnt);
+        return row;
+    }
+
+    private static Map<String, Object> lotRow(Long lotId, String status, long cnt) {
+        Map<String, Object> row = new HashMap<>();
+        row.put("lotId", lotId);
+        row.put("statusName", status);
+        row.put("cnt", cnt);
+        return row;
+    }
+
+    private static ParkingLot lot(Long id, String name, String status) {
+        ParkingLot lot = new ParkingLot();
+        lot.setId(id);
+        lot.setName(name);
+        lot.setStatus(status);
+        return lot;
+    }
+
     private static DispatchOrder order(long id, String status, String plate) {
         DispatchOrder o = new DispatchOrder();
         o.setId(id);
@@ -628,6 +900,18 @@ class DetainedVehicleServiceTest {
         v.setPlateNo(plate);
         v.setVehicleTypeName(typeName);
         return v;
+    }
+
+    private DetainInRequest baseIn() {
+        DetainInRequest req = new DetainInRequest();
+        req.setDetainNo("DV-BASE");
+        req.setPlateNo("粤B10001");
+        req.setParkingLotId(1L);
+        ParkingLot lot = new ParkingLot();
+        lot.setId(1L);
+        lot.setStatus("ENABLED");
+        when(parkingLotService.requireEnabled(1L)).thenReturn(lot);
+        return req;
     }
 
     private static DetainedVehicle inYard(Long id, String plate) {

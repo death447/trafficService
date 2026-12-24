@@ -1,5 +1,6 @@
 package com.example.backend.service;
 
+import com.example.backend.dto.LegacyDetainOptions;
 import com.example.backend.dto.VehicleTypeRequest;
 import com.example.backend.entity.AccidentVehicleType;
 import com.example.backend.mapper.AccidentVehicleTypeMapper;
@@ -19,6 +20,7 @@ import static org.mockito.Mockito.*;
 class AccidentVehicleTypeServiceTest {
 
     @Mock AccidentVehicleTypeMapper mapper;
+    @Mock JlLegacyService jlLegacyService;
     @InjectMocks AccidentVehicleTypeService service;
 
     @Test
@@ -38,7 +40,12 @@ class AccidentVehicleTypeServiceTest {
         b.setName("轿车"); b.setStatus("ENABLED"); b.setSortOrder(1);
         AccidentVehicleType c = new AccidentVehicleType();
         c.setName("旧型"); c.setStatus("DISABLED"); c.setSortOrder(0);
-        when(mapper.findAll()).thenReturn(List.of(a, b, c));
+        AccidentVehicleType extra = new AccidentVehicleType();
+        extra.setName("自建车型"); extra.setStatus("ENABLED"); extra.setSortOrder(2);
+        LegacyDetainOptions options = new LegacyDetainOptions();
+        options.setTypes(List.of("轿车", "越野车"));
+        when(jlLegacyService.detainOptions()).thenReturn(options);
+        when(mapper.findAll()).thenReturn(List.of(a, b, c, extra));
         List<AccidentVehicleType> list = service.listEnabled();
         assertEquals(2, list.size());
         assertEquals("轿车", list.get(0).getName());

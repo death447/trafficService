@@ -1,32 +1,44 @@
 <template>
   <view class="page" v-if="record">
     <view class="card">
-      <view class="line">扣押编号：{{ record.detainNo || '-' }}</view>
-      <view class="line">入场编号：{{ record.entryNo || '-' }}</view>
-      <view class="line">车牌：{{ record.plateNo || '-' }}</view>
-      <view class="line">厂牌型号：{{ record.brandModel || '-' }}</view>
-      <view class="line">车型：{{ record.vehicleType || '-' }}</view>
-      <view class="line">颜色：{{ record.vehicleColor || '-' }}</view>
-      <view class="line">行驶里程：{{ record.mileage || '-' }}</view>
-      <view class="line">重要装备：{{ record.importantEquipment || '-' }}</view>
-      <view class="line">有无钥匙：{{ keyText(record.hasKey) }}</view>
+      <view class="row-top">
+        <view class="plate-line">{{ record.plateNo || '无牌' }}</view>
+        <view class="pill" :class="statusClass(record.status)">{{ statusText(record.status) }}</view>
+      </view>
+      <view class="kv"><text class="k">入场编号</text><text class="v">{{ record.entryNo || '-' }}</text></view>
+      <view class="kv"><text class="k">强凭编号</text><text class="v">{{ record.detainNo || '-' }}</text></view>
     </view>
     <view class="card">
-      <view class="line">扣留部门：{{ record.detainDept || '-' }}</view>
-      <view class="line">施救人员：{{ record.rescuerName || '-' }}</view>
-      <view class="line">施救原因：{{ reasonText(record.rescueReason) }}</view>
-      <view class="line">施救方式：{{ record.rescueMethod || '-' }}</view>
-      <view class="line">施救时间：{{ formatTime(record.rescueTime) }}</view>
-      <view class="line">施救地点：{{ record.rescueAddress || '-' }}</view>
+      <view class="section">车辆信息</view>
+      <view class="kv"><text class="k">车辆类型</text><text class="v">{{ record.vehicleType || '-' }}</text></view>
+      <view class="kv"><text class="k">车辆颜色</text><text class="v">{{ record.vehicleColor || '-' }}</text></view>
+      <view class="kv"><text class="k">车辆号码</text><text class="v">{{ record.plateNo || '无牌' }}</text></view>
+      <view class="kv"><text class="k">厂牌型号</text><text class="v">{{ record.brandModel || '-' }}</text></view>
+      <view class="kv"><text class="k">行驶里程</text><text class="v">{{ mileageText(record.mileage) }}</text></view>
+      <view class="kv"><text class="k">重要装备</text><text class="v">{{ record.importantEquipment || '无' }}</text></view>
+      <view class="kv"><text class="k">有无钥匙</text><text class="v">{{ keyText(record.hasKey) }}</text></view>
+      <view class="kv"><text class="k">钥匙编号</text><text class="v">{{ record.keyNo || '-' }}</text></view>
     </view>
     <view class="card">
-      <view class="line">停车场：{{ record.parkingLotName || '-' }}</view>
-      <view class="line">停放区域：{{ record.parkingAreaName || '-' }}</view>
-      <view class="line">车位编号：{{ record.stallNo || '-' }}</view>
-      <view class="line">关联工单号：{{ record.orderNo || '-' }}</view>
-      <view class="line">入库时间：{{ formatTime(record.inTime) }}</view>
-      <view class="line">备注：{{ record.remark || '-' }}</view>
-      <view class="line">状态：{{ statusText(record.status) }}</view>
+      <view class="section">施救信息</view>
+      <view class="kv"><text class="k">扣押部门</text><text class="v">{{ record.detainDept || '-' }}</text></view>
+      <view class="kv"><text class="k">施救人员</text><text class="v">{{ record.rescuerName || '-' }}</text></view>
+      <view class="kv"><text class="k">施救原因</text><text class="v">{{ reasonText(record.rescueReason) }}</text></view>
+      <view class="kv"><text class="k">施救方式</text><text class="v">{{ record.rescueMethod || '-' }}</text></view>
+      <view class="kv"><text class="k">施救时间</text><text class="v">{{ formatTime(record.rescueTime) }}</text></view>
+      <view class="kv"><text class="k">施救地点</text><text class="v">{{ record.rescueAddress || '-' }}</text></view>
+    </view>
+    <view class="card">
+      <view class="section">停放信息</view>
+      <view class="kv"><text class="k">停放场地</text><text class="v">{{ record.parkingLotName || '-' }}</text></view>
+      <view class="kv"><text class="k">停放区域</text><text class="v">{{ record.parkingAreaName || '-' }}</text></view>
+      <view class="kv"><text class="k">车位编号</text><text class="v">{{ record.stallNo || '-' }}</text></view>
+      <view class="kv"><text class="k">关联工单</text><text class="v">{{ record.orderNo || '未关联' }}</text></view>
+      <view class="kv"><text class="k">出场时间</text><text class="v">{{ formatTime(record.outTime) }}</text></view>
+      <view class="kv"><text class="k">清理时间</text><text class="v">{{ formatTime(record.clearedAt) }}</text></view>
+      <view class="kv"><text class="k">入库经办</text><text class="v">{{ record.operatorInName || '-' }}</text></view>
+      <view class="kv"><text class="k">出场经办</text><text class="v">{{ record.operatorOutName || '-' }}</text></view>
+      <view class="kv"><text class="k">备注</text><text class="v">{{ record.remark || '-' }}</text></view>
     </view>
     <view class="card">
       <view class="line">现场照片</view>
@@ -41,7 +53,7 @@
         />
       </view>
       <view v-else class="muted">暂无</view>
-      <view class="line" style="margin-top: 24rpx">停放照片</view>
+      <view class="line" style="margin-top: 24rpx">入场照片</view>
       <view class="media-grid" v-if="parkMedias.length">
         <image
           v-for="m in parkMedias"
@@ -53,10 +65,38 @@
         />
       </view>
       <view v-else class="muted">暂无</view>
+      <view class="line" style="margin-top: 24rpx">出场照片</view>
+      <view class="media-grid" v-if="outMedias.length">
+        <image
+          v-for="m in outMedias"
+          :key="m.id"
+          class="thumb"
+          :src="mediaUrl(m.filePath)"
+          mode="aspectFill"
+          @click="preview(outMedias, m.filePath)"
+        />
+      </view>
+      <view v-else class="muted">暂无</view>
+      <view class="btn-ghost" @click="addOutPhoto">补传出场照</view>
+    </view>
+    <view v-if="canOut" class="card">
+      <view class="section">车辆出场</view>
+      <view class="line">强凭编号：{{ record.detainNo || '-' }}</view>
+      <view class="field-label">出场时间</view>
+      <input class="field-input" type="datetime-local" v-model="outTime" />
+      <view class="line">经办人：{{ operatorName || '当前账号' }}</view>
+      <view class="field-label">出场照片 {{ pendingOutPhotos.length }} 张</view>
+      <view class="btn-ghost" @click="addPendingOut">拍照或相册</view>
     </view>
     <view v-if="canOut" class="btn-danger" :class="{ 'btn-disabled': submitting }" @click="onOut">
       {{ submitting ? '出库中…' : '出库' }}
     </view>
+    <view v-if="canClear" class="card">
+      <view class="field-label">清理时间</view>
+      <input class="field-input" type="datetime-local" v-model="clearTime" />
+    </view>
+    <view v-if="canClear" class="btn-ghost" :class="{ 'btn-disabled': submitting }" @click="onClear">清理</view>
+    <view v-if="canDelete" class="btn-ghost" :class="{ 'btn-disabled': submitting }" @click="onDelete">删除误入库</view>
   </view>
   <view v-else-if="loading" class="page muted center">加载中…</view>
   <view v-else class="page muted center">
@@ -68,7 +108,9 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
-import { checkOutDetain, getDetain, listDetainMedia } from '../../api/detain'
+import { checkOutDetain, clearDetain, deleteDetain, getDetain, listDetainMedia, uploadDetainMedia } from '../../api/detain'
+import { getMe } from '../../api/auth'
+import { chooseImage } from '../../utils/chooseImage.js'
 import { getUserState } from '../../stores/user'
 import { requirePageAccess } from '../../utils/guard.js'
 import { mediaUrl } from '../../utils/request'
@@ -81,31 +123,61 @@ const loading = ref(true)
 const loadError = ref('')
 const notFound = ref(false)
 
-const canOut = computed(() => {
-  const perms = getUserState().permissions || []
-  return record.value?.status === 'IN_YARD' && perms.includes('detain:out')
+const perms = ref(getUserState().permissions || [])
+const canOut = computed(() => record.value?.status === 'IN_YARD' && perms.value.includes('detain:out'))
+const canClear = computed(() => {
+  const status = record.value?.status
+  return (status === 'IN_YARD' || status === 'OUT') && perms.value.includes('detain:clear')
 })
+const canDelete = computed(() => record.value?.status === 'IN_YARD' && perms.value.includes('detain:delete'))
 const sceneMedias = computed(() => medias.value.filter((m) => m.bizType === 'SCENE'))
 const parkMedias = computed(() => medias.value.filter((m) => m.bizType === 'PARK'))
+const outMedias = computed(() => medias.value.filter((m) => m.bizType === 'OUT'))
+const outTime = ref('')
+const clearTime = ref('')
+const operatorName = ref('')
+const pendingOutPhotos = ref([])
+
+function nowLocal() {
+  const d = new Date()
+  const p = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`
+}
+
+function toApiTime(value) {
+  if (!value) return null
+  const text = String(value).trim()
+  return text.length === 16 ? `${text}:00` : text
+}
 
 function formatTime(value) {
   if (!value) return '-'
   return String(value).replace('T', ' ').slice(0, 19)
 }
 
+function statusClass(status) {
+  return { IN_YARD: 'in', OUT: 'out', CLEARED: 'clear' }[status] || ''
+}
+
 function statusText(status) {
   const map = {
-    IN_YARD: '在库',
-    OUT: '已出库',
+    IN_YARD: '未出场',
+    OUT: '已出场',
     CLEARED: '已清理'
   }
   return map[status] || status || '-'
 }
 
+function mileageText(value) {
+  const text = String(value || '').trim()
+  if (!text || text === '无' || text === '-') return text === '无' ? '无' : '-'
+  return /公里/.test(text) ? text : `${text} 公里`
+}
+
 function keyText(v) {
   if (v === 'YES') return '有'
   if (v === 'NO') return '无'
-  return '-'
+  return v || '-'
 }
 
 function reasonText(v) {
@@ -123,9 +195,23 @@ onLoad((q) => {
 })
 
 onShow(() => {
+  perms.value = getUserState().permissions || []
   if (!requirePageAccess('parking')) return
+  outTime.value = nowLocal()
+  clearTime.value = nowLocal()
+  loadOperator()
   load()
 })
+
+async function loadOperator() {
+  try {
+    const res = await getMe()
+    const data = res.data || {}
+    operatorName.value = data.realName || data.username || ''
+  } catch (_) {
+    operatorName.value = getUserState().username || ''
+  }
+}
 
 async function load() {
   loading.value = true
@@ -172,7 +258,11 @@ function onOut() {
       if (!r.confirm) return
       submitting.value = true
       try {
-        await checkOutDetain(id.value)
+        for (const path of pendingOutPhotos.value) {
+          await uploadDetainMedia(id.value, path, 'OUT')
+        }
+        pendingOutPhotos.value = []
+        await checkOutDetain(id.value, { outTime: toApiTime(outTime.value) })
         uni.navigateBack()
       } catch (_) {
         await load()
@@ -182,9 +272,114 @@ function onOut() {
     }
   })
 }
+
+function onClear() {
+  if (!canClear.value || submitting.value) return
+  uni.showModal({
+    title: '确认清理？',
+    content: '清理后不能再编辑。未出场车辆也可以直接清理。',
+    success: async (r) => {
+      if (!r.confirm) return
+      submitting.value = true
+      try {
+        await clearDetain(id.value, { clearedAt: toApiTime(clearTime.value) })
+        await load()
+      } catch (_) {
+        await load()
+      } finally {
+        submitting.value = false
+      }
+    }
+  })
+}
+
+function onDelete() {
+  if (!canDelete.value || submitting.value) return
+  uni.showModal({
+    title: '删除这条未出场记录？',
+    content: '只用于录错。已出场的记录不能删。',
+    success: async (r) => {
+      if (!r.confirm) return
+      submitting.value = true
+      try {
+        await deleteDetain(id.value)
+        uni.navigateBack()
+      } catch (_) {
+        submitting.value = false
+      }
+    }
+  })
+}
+
+async function addPendingOut() {
+  try {
+    const paths = await chooseImage({ count: 3 })
+    pendingOutPhotos.value = pendingOutPhotos.value.concat(paths || [])
+  } catch (_) {}
+}
+
+async function addOutPhoto() {
+  if (!id.value) return
+  try {
+    const paths = await chooseImage({ count: 3 })
+    for (const path of paths || []) {
+      await uploadDetainMedia(id.value, path, 'OUT')
+    }
+    await load()
+  } catch (_) {}
+}
 </script>
 
 <style scoped>
+.row-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8rpx;
+}
+.plate-line {
+  font-size: 40rpx;
+  font-weight: 600;
+}
+.pill {
+  font-size: 22rpx;
+  padding: 6rpx 16rpx;
+  border-radius: 999rpx;
+  background: #f0f0f0;
+  color: #666;
+}
+.pill.in { color: #2979ff; background: #e8f1ff; }
+.pill.out { color: #1f8a4c; background: #e7f6ee; }
+.pill.clear { color: #888; background: #f2f3f5; }
+.section {
+  font-size: 26rpx;
+  font-weight: 600;
+  color: #888;
+  margin-bottom: 4rpx;
+}
+.kv {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 24rpx;
+  padding: 16rpx 0;
+  border-bottom: 1px solid #f3f4f6;
+}
+.kv:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+.k {
+  flex: none;
+  color: #888;
+  font-size: 26rpx;
+}
+.v {
+  color: #222;
+  font-size: 28rpx;
+  text-align: right;
+  word-break: break-all;
+}
 .line {
   margin-top: 12rpx;
   font-size: 28rpx;

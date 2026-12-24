@@ -1,4 +1,5 @@
 import { httpErrorMessage } from './httpError.js'
+import { buildMediaUrl } from './mediaUrl.js'
 
 const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:8080/api'
 
@@ -12,10 +13,9 @@ export function getUploadOrigin() {
 }
 
 export function mediaUrl(filePath) {
-  if (!filePath) return ''
-  if (/^https?:\/\//i.test(filePath)) return filePath
-  const path = String(filePath).replace(/^\/+/, '')
-  return `${getUploadOrigin()}/uploads/${path}`
+  const pageOrigin =
+    typeof window !== 'undefined' && window.location ? window.location.origin : ''
+  return buildMediaUrl(filePath, { apiBase: getApiBase(), pageOrigin })
 }
 
 function clearAuthAndGoLogin() {

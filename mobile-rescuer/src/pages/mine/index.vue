@@ -22,7 +22,8 @@
       <view class="btn-ghost" style="margin-top: 20rpx" @click="onUnbindDingtalk">解除钉钉绑定</view>
     </view>
 
-    <view class="btn-ghost" @click="goEdit">编辑资料</view>
+    <view v-if="workspace === 'parking'" class="btn-ghost" @click="goHome">返回功能首页</view>
+    <view class="btn-ghost" :style="workspace === 'parking' ? 'margin-top: 20rpx' : ''" @click="goEdit">编辑资料</view>
     <view v-if="workspace === 'rescuer'" class="btn-ghost" style="margin-top: 20rpx" @click="goBind">扫码/手输绑车</view>
     <view class="btn-danger" style="margin-top: 20rpx" @click="onLogout">退出登录</view>
   </view>
@@ -51,6 +52,11 @@ const dingtalkBound = ref(false)
 onShow(() => {
   if (!requirePageAccess('shared')) return
   workspace.value = getUserState().workspace
+  if (workspace.value === 'parking') {
+    uni.hideTabBar({ animation: false })
+  } else {
+    uni.showTabBar({ animation: false })
+  }
   startLocationReporter()
   load()
 })
@@ -69,6 +75,10 @@ async function load() {
       vehicle.value = null
     }
   } catch (_) {}
+}
+
+function goHome() {
+  uni.switchTab({ url: '/pages/workbench/index' })
 }
 
 function goEdit() {

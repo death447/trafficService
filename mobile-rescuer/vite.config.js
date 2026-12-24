@@ -19,7 +19,10 @@ function workspaceCjsToEsm() {
   }
 }
 
+const h5Base = process.argv.includes('build') ? '/h5/' : '/'
+
 export default defineConfig({
+  base: h5Base,
   plugins: [workspaceCjsToEsm(), uni()],
   server: {
     port: 5174,

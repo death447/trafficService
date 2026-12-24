@@ -1,23 +1,31 @@
 CREATE DATABASE IF NOT EXISTS vue_springboot_system DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 USE vue_springboot_system;
 
+SET FOREIGN_KEY_CHECKS = 0;
+DROP TABLE IF EXISTS `detain_media`;
 DROP TABLE IF EXISTS `detained_vehicle`;
+DROP TABLE IF EXISTS `parking_area`;
 DROP TABLE IF EXISTS `parking_lot`;
 DROP TABLE IF EXISTS `duty_schedule`;
 DROP TABLE IF EXISTS `district`;
 DROP TABLE IF EXISTS `dispatch_media`;
+DROP TABLE IF EXISTS `dispatch_scene_vehicle`;
 DROP TABLE IF EXISTS `dispatch_field_record`;
 DROP TABLE IF EXISTS `dispatch_accident_vehicle`;
 DROP TABLE IF EXISTS `dispatch_vehicle_assignment`;
+DROP TABLE IF EXISTS `dispatch_order_evaluation`;
+DROP TABLE IF EXISTS `dispatch_order`;
 DROP TABLE IF EXISTS `accident_vehicle_type`;
 DROP TABLE IF EXISTS `sys_dict_item`;
-DROP TABLE IF EXISTS `dispatch_order`;
+DROP TABLE IF EXISTS `sys_oper_log`;
 DROP TABLE IF EXISTS `rescue_vehicle`;
+DROP TABLE IF EXISTS `role_detain_dept`;
 DROP TABLE IF EXISTS `role_permission`;
 DROP TABLE IF EXISTS `user_role`;
 DROP TABLE IF EXISTS `permission`;
 DROP TABLE IF EXISTS `role`;
 DROP TABLE IF EXISTS `user`;
+SET FOREIGN_KEY_CHECKS = 1;
 
 CREATE TABLE `user` (
   `id` BIGINT NOT NULL AUTO_INCREMENT COMMENT '主键ID',
@@ -85,6 +93,12 @@ CREATE TABLE `role_permission` (
   KEY `idx_role_id` (`role_id`),
   KEY `idx_permission_id` (`permission_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='角色权限关联表';
+
+CREATE TABLE `role_detain_dept` (
+  `role_id` BIGINT NOT NULL,
+  `dept_name` VARCHAR(50) NOT NULL,
+  PRIMARY KEY (`role_id`, `dept_name`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='角色可查看的扣押部门，空表示不限';
 
 CREATE TABLE `rescue_vehicle` (
   `id` BIGINT NOT NULL AUTO_INCREMENT,
@@ -206,7 +220,7 @@ CREATE TABLE `accident_vehicle_type` (
 
 CREATE TABLE `sys_dict_item` (
   `id` BIGINT NOT NULL AUTO_INCREMENT,
-  `dict_type` VARCHAR(32) NOT NULL COMMENT '字典类型：DETAIN_DEPT/RESCUE_METHOD',
+  `dict_type` VARCHAR(32) NOT NULL COMMENT '字典类型：DETAIN_DEPT/RESCUE_METHOD/VEHICLE_TYPE/VEHICLE_COLOR/VEHICLE_BRAND',
   `name` VARCHAR(100) NOT NULL COMMENT '显示名称',
   `sort_order` INT NOT NULL DEFAULT 0 COMMENT '排序，越小越靠前',
   `status` VARCHAR(20) NOT NULL DEFAULT 'ENABLED' COMMENT 'ENABLED/DISABLED',
@@ -342,9 +356,11 @@ CREATE TABLE `detained_vehicle` (
   `mileage` VARCHAR(50) DEFAULT NULL COMMENT '行驶里程',
   `important_equipment` VARCHAR(200) DEFAULT NULL COMMENT '重要装备',
   `has_key` VARCHAR(8) DEFAULT NULL COMMENT 'YES/NO',
+  `key_no` VARCHAR(32) DEFAULT NULL COMMENT '钥匙编号',
   `parking_lot_id` BIGINT NOT NULL COMMENT '所属停车场',
   `parking_area_id` BIGINT DEFAULT NULL COMMENT '停放区域',
   `stall_no` VARCHAR(50) DEFAULT NULL COMMENT '车位编号',
+  `source_area` VARCHAR(100) DEFAULT NULL COMMENT '原区域，旧系统区域原文',
   `dispatch_order_id` BIGINT DEFAULT NULL COMMENT '可选关联救援工单',
   `detain_dept` VARCHAR(100) DEFAULT NULL COMMENT '扣留部门',
   `rescuer_name` VARCHAR(50) DEFAULT NULL COMMENT '施救人员',
@@ -357,7 +373,9 @@ CREATE TABLE `detained_vehicle` (
   `out_time` DATETIME DEFAULT NULL,
   `cleared_at` DATETIME DEFAULT NULL,
   `operator_in_id` BIGINT DEFAULT NULL COMMENT '入库操作人 user.id',
+  `operator_in_name` VARCHAR(50) DEFAULT NULL COMMENT '入库经办人姓名',
   `operator_out_id` BIGINT DEFAULT NULL COMMENT '出库操作人 user.id',
+  `operator_out_name` VARCHAR(50) DEFAULT NULL COMMENT '出库经办人姓名',
   `remark` VARCHAR(200) DEFAULT NULL,
   `create_time` DATETIME DEFAULT CURRENT_TIMESTAMP,
   `update_time` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -374,7 +392,7 @@ CREATE TABLE `detained_vehicle` (
 CREATE TABLE `detain_media` (
   `id` BIGINT NOT NULL AUTO_INCREMENT,
   `detain_id` BIGINT NOT NULL,
-  `biz_type` VARCHAR(20) NOT NULL COMMENT 'SCENE/PARK',
+  `biz_type` VARCHAR(20) NOT NULL COMMENT 'SCENE/PARK/OUT',
   `file_path` VARCHAR(255) NOT NULL,
   `sort_order` INT NOT NULL DEFAULT 0,
   `uploaded_by` BIGINT DEFAULT NULL,
@@ -486,6 +504,7 @@ INSERT INTO `permission` (`id`, `permission_name`, `permission_code`, `permissio
 (50, '扣留出库', 'detain:out', 'BUTTON', 46, 4),
 (51, '扣留清理', 'detain:clear', 'BUTTON', 46, 5),
 (52, '吊牌打印', 'detain:print', 'BUTTON', 46, 6),
+(80, '扣留删除', 'detain:delete', 'BUTTON', 46, 7),
 (53, '施救员移动端', 'mobile:rescuer', 'MODULE', 0, 12),
 (54, '施救资料', 'rescuer:profile', 'BUTTON', 53, 1),
 (55, '扫码绑车', 'rescuer:bind-vehicle', 'BUTTON', 53, 2),
@@ -527,23 +546,333 @@ INSERT INTO `accident_vehicle_type` (`name`, `sort_order`, `status`) VALUES
 ('三轮机动车', 10, 'ENABLED'),
 ('三轮电动车', 11, 'ENABLED'),
 ('人力三轮车', 12, 'ENABLED'),
-('二轮摩托车', 13, 'ENABLED'),
+('二轮摩托', 13, 'ENABLED'),
 ('二轮电动车', 14, 'ENABLED'),
 ('自行车', 15, 'ENABLED'),
 ('残疾车', 16, 'ENABLED'),
 ('其他', 17, 'ENABLED');
 
 INSERT INTO `sys_dict_item` (`dict_type`, `name`, `sort_order`, `status`) VALUES
-('DETAIN_DEPT', '福田交警大队', 1, 'ENABLED'),
-('DETAIN_DEPT', '南山交警大队', 2, 'ENABLED'),
-('DETAIN_DEPT', '罗湖交警大队', 3, 'ENABLED'),
-('DETAIN_DEPT', '宝安交警大队', 4, 'ENABLED'),
-('DETAIN_DEPT', '城北中队', 5, 'ENABLED'),
-('DETAIN_DEPT', '城南中队', 6, 'ENABLED'),
-('RESCUE_METHOD', '拖车', 1, 'ENABLED'),
-('RESCUE_METHOD', '清障车', 2, 'ENABLED'),
-('RESCUE_METHOD', '代驾', 3, 'ENABLED'),
-('RESCUE_METHOD', '自开', 4, 'ENABLED');
+('DETAIN_DEPT', '一大队', 1, 'ENABLED'),
+('DETAIN_DEPT', '二大队', 2, 'ENABLED'),
+('DETAIN_DEPT', '八大队', 3, 'ENABLED'),
+('DETAIN_DEPT', '四大队', 4, 'ENABLED'),
+('DETAIN_DEPT', '七大队', 5, 'ENABLED'),
+('RESCUE_METHOD', '清障', 1, 'ENABLED'),
+('RESCUE_METHOD', '装到场', 2, 'ENABLED'),
+('RESCUE_METHOD', '自开', 3, 'ENABLED'),
+('RESCUE_METHOD', '其他', 4, 'ENABLED'),
+('RESCUE_METHOD', '金通吊拖', 5, 'ENABLED'),
+('RESCUE_METHOD', '金通大拖', 6, 'ENABLED'),
+('VEHICLE_TYPE', '轿车', 1, 'ENABLED'),
+('VEHICLE_TYPE', '大客车', 2, 'ENABLED'),
+('VEHICLE_TYPE', '半挂货车', 3, 'ENABLED'),
+('VEHICLE_TYPE', '黄牌大货车', 4, 'ENABLED'),
+('VEHICLE_TYPE', '蓝牌大货车', 5, 'ENABLED'),
+('VEHICLE_TYPE', '厢式货车', 6, 'ENABLED'),
+('VEHICLE_TYPE', '面包车', 7, 'ENABLED'),
+('VEHICLE_TYPE', '房车', 8, 'ENABLED'),
+('VEHICLE_TYPE', '越野车', 9, 'ENABLED'),
+('VEHICLE_TYPE', '三轮机动车', 10, 'ENABLED'),
+('VEHICLE_TYPE', '三轮电动车', 11, 'ENABLED'),
+('VEHICLE_TYPE', '人力三轮车', 12, 'ENABLED'),
+('VEHICLE_TYPE', '二轮摩托', 13, 'ENABLED'),
+('VEHICLE_TYPE', '二轮电动车', 14, 'ENABLED'),
+('VEHICLE_TYPE', '自行车', 15, 'ENABLED'),
+('VEHICLE_TYPE', '残疾车', 16, 'ENABLED'),
+('VEHICLE_TYPE', '其他', 17, 'ENABLED'),
+('VEHICLE_COLOR', '红色', 1, 'ENABLED'),
+('VEHICLE_COLOR', '橙色', 2, 'ENABLED'),
+('VEHICLE_COLOR', '黄色', 3, 'ENABLED'),
+('VEHICLE_COLOR', '绿色', 4, 'ENABLED'),
+('VEHICLE_COLOR', '蓝色', 5, 'ENABLED'),
+('VEHICLE_COLOR', '黑色', 6, 'ENABLED'),
+('VEHICLE_COLOR', '白色', 7, 'ENABLED'),
+('VEHICLE_COLOR', '灰色', 8, 'ENABLED'),
+('VEHICLE_COLOR', '棕色', 9, 'ENABLED'),
+('VEHICLE_COLOR', '其他', 10, 'ENABLED');
+
+INSERT INTO `sys_dict_item` (`dict_type`, `name`, `sort_order`, `status`, `remark`) VALUES
+('VEHICLE_BRAND', '奥迪', 1, 'ENABLED', 'A'),
+('VEHICLE_BRAND', '阿尔法·罗密欧', 2, 'ENABLED', 'A'),
+('VEHICLE_BRAND', '阿斯顿·马丁', 3, 'ENABLED', 'A'),
+('VEHICLE_BRAND', '爱驰', 4, 'ENABLED', 'A'),
+('VEHICLE_BRAND', 'ARCFOX极狐', 5, 'ENABLED', 'A'),
+('VEHICLE_BRAND', 'AITO', 6, 'ENABLED', 'A'),
+('VEHICLE_BRAND', '阿维塔', 7, 'ENABLED', 'A'),
+('VEHICLE_BRAND', '宝骏', 8, 'ENABLED', 'B'),
+('VEHICLE_BRAND', '宝马', 9, 'ENABLED', 'B'),
+('VEHICLE_BRAND', '保时捷', 10, 'ENABLED', 'B'),
+('VEHICLE_BRAND', '北汽制造', 11, 'ENABLED', 'B'),
+('VEHICLE_BRAND', '北汽幻速', 12, 'ENABLED', 'B'),
+('VEHICLE_BRAND', '北京汽车（绅宝）', 13, 'ENABLED', 'B'),
+('VEHICLE_BRAND', '北汽威旺', 14, 'ENABLED', 'B'),
+('VEHICLE_BRAND', '北汽新能源', 15, 'ENABLED', 'B'),
+('VEHICLE_BRAND', '奔驰', 16, 'ENABLED', 'B'),
+('VEHICLE_BRAND', '奔腾', 17, 'ENABLED', 'B'),
+('VEHICLE_BRAND', '本田', 18, 'ENABLED', 'B'),
+('VEHICLE_BRAND', '比亚迪', 19, 'ENABLED', 'B'),
+('VEHICLE_BRAND', '标致', 20, 'ENABLED', 'B'),
+('VEHICLE_BRAND', '别克', 21, 'ENABLED', 'B'),
+('VEHICLE_BRAND', '北汽昌河', 22, 'ENABLED', 'B'),
+('VEHICLE_BRAND', '宝沃', 23, 'ENABLED', 'B'),
+('VEHICLE_BRAND', '比速汽车', 24, 'ENABLED', 'B'),
+('VEHICLE_BRAND', '北京', 25, 'ENABLED', 'B'),
+('VEHICLE_BRAND', '宾利', 26, 'ENABLED', 'B'),
+('VEHICLE_BRAND', '北汽道达', 27, 'ENABLED', 'B'),
+('VEHICLE_BRAND', '北京清行', 28, 'ENABLED', 'B'),
+('VEHICLE_BRAND', '比德文汽车', 29, 'ENABLED', 'B'),
+('VEHICLE_BRAND', '北奔重卡', 30, 'ENABLED', 'B'),
+('VEHICLE_BRAND', 'BMC', 31, 'ENABLED', 'B'),
+('VEHICLE_BRAND', '北汽瑞翔', 32, 'ENABLED', 'B'),
+('VEHICLE_BRAND', '北京牌', 33, 'ENABLED', 'B'),
+('VEHICLE_BRAND', '北汽黑豹', 34, 'ENABLED', 'B'),
+('VEHICLE_BRAND', '百智新能源', 35, 'ENABLED', 'B'),
+('VEHICLE_BRAND', '长安', 36, 'ENABLED', 'C'),
+('VEHICLE_BRAND', '长安欧尚', 37, 'ENABLED', 'C'),
+('VEHICLE_BRAND', '长城', 38, 'ENABLED', 'C'),
+('VEHICLE_BRAND', '长安跨越', 39, 'ENABLED', 'C'),
+('VEHICLE_BRAND', '长安轻型车', 40, 'ENABLED', 'C'),
+('VEHICLE_BRAND', '创维汽车', 41, 'ENABLED', 'C'),
+('VEHICLE_BRAND', '川交汽车', 42, 'ENABLED', 'C'),
+('VEHICLE_BRAND', '长征汽车', 43, 'ENABLED', 'C'),
+('VEHICLE_BRAND', '长安重汽', 44, 'ENABLED', 'C'),
+('VEHICLE_BRAND', '长安深蓝', 45, 'ENABLED', 'C'),
+('VEHICLE_BRAND', 'DS', 46, 'ENABLED', 'D'),
+('VEHICLE_BRAND', '大众', 47, 'ENABLED', 'D'),
+('VEHICLE_BRAND', '道奇', 48, 'ENABLED', 'D'),
+('VEHICLE_BRAND', '东风', 49, 'ENABLED', 'D'),
+('VEHICLE_BRAND', '东风风度', 50, 'ENABLED', 'D'),
+('VEHICLE_BRAND', '东风风神', 51, 'ENABLED', 'D'),
+('VEHICLE_BRAND', '东风风行', 52, 'ENABLED', 'D'),
+('VEHICLE_BRAND', '东风小康', 53, 'ENABLED', 'D'),
+('VEHICLE_BRAND', '东南', 54, 'ENABLED', 'D'),
+('VEHICLE_BRAND', '东风风光', 55, 'ENABLED', 'D'),
+('VEHICLE_BRAND', '电咖', 56, 'ENABLED', 'D'),
+('VEHICLE_BRAND', '大乘汽车', 57, 'ENABLED', 'D'),
+('VEHICLE_BRAND', '大运', 58, 'ENABLED', 'D'),
+('VEHICLE_BRAND', '东风新能源', 59, 'ENABLED', 'D'),
+('VEHICLE_BRAND', '东风富康', 60, 'ENABLED', 'D'),
+('VEHICLE_BRAND', '达夫/DAF', 61, 'ENABLED', 'D'),
+('VEHICLE_BRAND', '大运轻卡', 62, 'ENABLED', 'D'),
+('VEHICLE_BRAND', '大运重卡', 63, 'ENABLED', 'D'),
+('VEHICLE_BRAND', '东风多利卡', 64, 'ENABLED', 'D'),
+('VEHICLE_BRAND', '东风福瑞卡', 65, 'ENABLED', 'D'),
+('VEHICLE_BRAND', '东风股份', 66, 'ENABLED', 'D'),
+('VEHICLE_BRAND', '东风华神', 67, 'ENABLED', 'D'),
+('VEHICLE_BRAND', '东风凯普特', 68, 'ENABLED', 'D'),
+('VEHICLE_BRAND', '东风力拓', 69, 'ENABLED', 'D'),
+('VEHICLE_BRAND', '东风柳汽乘龙', 70, 'ENABLED', 'D'),
+('VEHICLE_BRAND', '东风商用车', 71, 'ENABLED', 'D'),
+('VEHICLE_BRAND', '东风新疆', 72, 'ENABLED', 'D'),
+('VEHICLE_BRAND', '东沃', 73, 'ENABLED', 'D'),
+('VEHICLE_BRAND', '电动屋', 74, 'ENABLED', 'D'),
+('VEHICLE_BRAND', '菲亚特', 75, 'ENABLED', 'F'),
+('VEHICLE_BRAND', '丰田', 76, 'ENABLED', 'F'),
+('VEHICLE_BRAND', '福迪', 77, 'ENABLED', 'F'),
+('VEHICLE_BRAND', '福汽启腾', 78, 'ENABLED', 'F'),
+('VEHICLE_BRAND', '福特', 79, 'ENABLED', 'F'),
+('VEHICLE_BRAND', '福田', 80, 'ENABLED', 'F'),
+('VEHICLE_BRAND', '法拉利', 81, 'ENABLED', 'F'),
+('VEHICLE_BRAND', '飞凡汽车', 82, 'ENABLED', 'F'),
+('VEHICLE_BRAND', '飞碟奥驰', 83, 'ENABLED', 'F'),
+('VEHICLE_BRAND', '飞碟缔途', 84, 'ENABLED', 'F'),
+('VEHICLE_BRAND', '福田欧航', 85, 'ENABLED', 'F'),
+('VEHICLE_BRAND', '观致', 86, 'ENABLED', 'G'),
+('VEHICLE_BRAND', '广汽传祺', 87, 'ENABLED', 'G'),
+('VEHICLE_BRAND', '广汽吉奥', 88, 'ENABLED', 'G'),
+('VEHICLE_BRAND', '国金汽车', 89, 'ENABLED', 'G'),
+('VEHICLE_BRAND', '广汽集团', 90, 'ENABLED', 'G'),
+('VEHICLE_BRAND', '广汽新能源', 91, 'ENABLED', 'G'),
+('VEHICLE_BRAND', '国机智骏', 92, 'ENABLED', 'G'),
+('VEHICLE_BRAND', '高合汽车', 93, 'ENABLED', 'G'),
+('VEHICLE_BRAND', '广汽埃安', 94, 'ENABLED', 'G'),
+('VEHICLE_BRAND', '广汽日野', 95, 'ENABLED', 'G'),
+('VEHICLE_BRAND', '哈飞', 96, 'ENABLED', 'H'),
+('VEHICLE_BRAND', '哈弗', 97, 'ENABLED', 'H'),
+('VEHICLE_BRAND', '海马', 98, 'ENABLED', 'H'),
+('VEHICLE_BRAND', '华普', 99, 'ENABLED', 'H'),
+('VEHICLE_BRAND', '华颂', 100, 'ENABLED', 'H'),
+('VEHICLE_BRAND', '华泰', 101, 'ENABLED', 'H'),
+('VEHICLE_BRAND', '黄海', 102, 'ENABLED', 'H'),
+('VEHICLE_BRAND', '红旗', 103, 'ENABLED', 'H'),
+('VEHICLE_BRAND', '华泰新能源', 104, 'ENABLED', 'H'),
+('VEHICLE_BRAND', '华凯', 105, 'ENABLED', 'H'),
+('VEHICLE_BRAND', '海格', 106, 'ENABLED', 'H'),
+('VEHICLE_BRAND', '汉腾汽车', 107, 'ENABLED', 'H'),
+('VEHICLE_BRAND', '华骐', 108, 'ENABLED', 'H'),
+('VEHICLE_BRAND', '悍马', 109, 'ENABLED', 'H'),
+('VEHICLE_BRAND', '红星汽车', 110, 'ENABLED', 'H'),
+('VEHICLE_BRAND', '合创', 111, 'ENABLED', 'H'),
+('VEHICLE_BRAND', '汉龙汽车', 112, 'ENABLED', 'H'),
+('VEHICLE_BRAND', '华晨新日', 113, 'ENABLED', 'H'),
+('VEHICLE_BRAND', '宏瑞汽车', 114, 'ENABLED', 'H'),
+('VEHICLE_BRAND', '航天凌河', 115, 'ENABLED', 'H'),
+('VEHICLE_BRAND', '湖北大运', 116, 'ENABLED', 'H'),
+('VEHICLE_BRAND', '华菱', 117, 'ENABLED', 'H'),
+('VEHICLE_BRAND', '鸿日', 118, 'ENABLED', 'H'),
+('VEHICLE_BRAND', '恒驰', 119, 'ENABLED', 'H'),
+('VEHICLE_BRAND', 'Jeep', 120, 'ENABLED', 'J'),
+('VEHICLE_BRAND', '吉利汽车', 121, 'ENABLED', 'J'),
+('VEHICLE_BRAND', '江淮', 122, 'ENABLED', 'J'),
+('VEHICLE_BRAND', '江铃', 123, 'ENABLED', 'J'),
+('VEHICLE_BRAND', '捷豹', 124, 'ENABLED', 'J'),
+('VEHICLE_BRAND', '金杯', 125, 'ENABLED', 'J'),
+('VEHICLE_BRAND', '江铃集团轻汽', 126, 'ENABLED', 'J'),
+('VEHICLE_BRAND', '江铃集团新能源', 127, 'ENABLED', 'J'),
+('VEHICLE_BRAND', '君马汽车', 128, 'ENABLED', 'J'),
+('VEHICLE_BRAND', '捷途', 129, 'ENABLED', 'J'),
+('VEHICLE_BRAND', '几何汽车', 130, 'ENABLED', 'J'),
+('VEHICLE_BRAND', '金龙', 131, 'ENABLED', 'J'),
+('VEHICLE_BRAND', '捷达', 132, 'ENABLED', 'J'),
+('VEHICLE_BRAND', '极氪', 133, 'ENABLED', 'J'),
+('VEHICLE_BRAND', '捷尼赛思', 134, 'ENABLED', 'J'),
+('VEHICLE_BRAND', '江铃重汽', 135, 'ENABLED', 'J'),
+('VEHICLE_BRAND', '卡尔森', 136, 'ENABLED', 'K'),
+('VEHICLE_BRAND', '卡威', 137, 'ENABLED', 'K'),
+('VEHICLE_BRAND', '开瑞', 138, 'ENABLED', 'K'),
+('VEHICLE_BRAND', '凯迪拉克', 139, 'ENABLED', 'K'),
+('VEHICLE_BRAND', '凯翼', 140, 'ENABLED', 'K'),
+('VEHICLE_BRAND', '克莱斯勒', 141, 'ENABLED', 'K'),
+('VEHICLE_BRAND', '开瑞绿卡', 142, 'ENABLED', 'K'),
+('VEHICLE_BRAND', '凯马汽车', 143, 'ENABLED', 'K'),
+('VEHICLE_BRAND', '雷克萨斯', 144, 'ENABLED', 'L'),
+('VEHICLE_BRAND', '雷诺', 145, 'ENABLED', 'L'),
+('VEHICLE_BRAND', '力帆汽车', 146, 'ENABLED', 'L'),
+('VEHICLE_BRAND', '莲花汽车', 147, 'ENABLED', 'L'),
+('VEHICLE_BRAND', '猎豹汽车', 148, 'ENABLED', 'L'),
+('VEHICLE_BRAND', '林肯', 149, 'ENABLED', 'L'),
+('VEHICLE_BRAND', '铃木', 150, 'ENABLED', 'L'),
+('VEHICLE_BRAND', '陆风', 151, 'ENABLED', 'L'),
+('VEHICLE_BRAND', '路虎', 152, 'ENABLED', 'L'),
+('VEHICLE_BRAND', '劳斯莱斯', 153, 'ENABLED', 'L'),
+('VEHICLE_BRAND', '领克', 154, 'ENABLED', 'L'),
+('VEHICLE_BRAND', 'LITE', 155, 'ENABLED', 'L'),
+('VEHICLE_BRAND', '兰博基尼', 156, 'ENABLED', 'L'),
+('VEHICLE_BRAND', '零跑汽车', 157, 'ENABLED', 'L'),
+('VEHICLE_BRAND', 'LOCAL MOTORS', 158, 'ENABLED', 'L'),
+('VEHICLE_BRAND', '罗夫哈特', 159, 'ENABLED', 'L'),
+('VEHICLE_BRAND', '领途汽车', 160, 'ENABLED', 'L'),
+('VEHICLE_BRAND', '理想', 161, 'ENABLED', 'L'),
+('VEHICLE_BRAND', '路特斯', 162, 'ENABLED', 'L'),
+('VEHICLE_BRAND', '理念', 163, 'ENABLED', 'L'),
+('VEHICLE_BRAND', '雷丁', 164, 'ENABLED', 'L'),
+('VEHICLE_BRAND', '凌宝汽车', 165, 'ENABLED', 'L'),
+('VEHICLE_BRAND', '岚图汽车', 166, 'ENABLED', 'L'),
+('VEHICLE_BRAND', '力帆骏马', 167, 'ENABLED', 'L'),
+('VEHICLE_BRAND', '联合卡车', 168, 'ENABLED', 'L'),
+('VEHICLE_BRAND', 'LEVC', 169, 'ENABLED', 'L'),
+('VEHICLE_BRAND', 'LUMMA', 170, 'ENABLED', 'L'),
+('VEHICLE_BRAND', '雷达汽车', 171, 'ENABLED', 'L'),
+('VEHICLE_BRAND', 'MINI', 172, 'ENABLED', 'M'),
+('VEHICLE_BRAND', '马自达', 173, 'ENABLED', 'M'),
+('VEHICLE_BRAND', '玛莎拉蒂', 174, 'ENABLED', 'M'),
+('VEHICLE_BRAND', '名爵', 175, 'ENABLED', 'M'),
+('VEHICLE_BRAND', '摩登汽车', 176, 'ENABLED', 'M'),
+('VEHICLE_BRAND', '曼', 177, 'ENABLED', 'M'),
+('VEHICLE_BRAND', '迈越', 178, 'ENABLED', 'M'),
+('VEHICLE_BRAND', '纳智捷', 179, 'ENABLED', 'N'),
+('VEHICLE_BRAND', '哪吒汽车', 180, 'ENABLED', 'N'),
+('VEHICLE_BRAND', '南骏汽车', 181, 'ENABLED', 'N'),
+('VEHICLE_BRAND', '讴歌', 182, 'ENABLED', 'O'),
+('VEHICLE_BRAND', '欧宝', 183, 'ENABLED', 'O'),
+('VEHICLE_BRAND', '欧朗', 184, 'ENABLED', 'O'),
+('VEHICLE_BRAND', '欧拉', 185, 'ENABLED', 'O'),
+('VEHICLE_BRAND', '欧铃汽车', 186, 'ENABLED', 'O'),
+('VEHICLE_BRAND', 'Polestar极星', 187, 'ENABLED', 'P'),
+('VEHICLE_BRAND', '朋克汽车', 188, 'ENABLED', 'P'),
+('VEHICLE_BRAND', '奇瑞', 189, 'ENABLED', 'Q'),
+('VEHICLE_BRAND', '启辰', 190, 'ENABLED', 'Q'),
+('VEHICLE_BRAND', '起亚', 191, 'ENABLED', 'Q'),
+('VEHICLE_BRAND', '全球鹰', 192, 'ENABLED', 'Q'),
+('VEHICLE_BRAND', '庆铃汽车', 193, 'ENABLED', 'Q'),
+('VEHICLE_BRAND', '前途', 194, 'ENABLED', 'Q'),
+('VEHICLE_BRAND', '乔治·巴顿', 195, 'ENABLED', 'Q'),
+('VEHICLE_BRAND', '骐铃汽车', 196, 'ENABLED', 'Q'),
+('VEHICLE_BRAND', '青岛解放', 197, 'ENABLED', 'Q'),
+('VEHICLE_BRAND', '瑞麒', 198, 'ENABLED', 'R'),
+('VEHICLE_BRAND', '日产', 199, 'ENABLED', 'R'),
+('VEHICLE_BRAND', '荣威', 200, 'ENABLED', 'R'),
+('VEHICLE_BRAND', '如虎', 201, 'ENABLED', 'R'),
+('VEHICLE_BRAND', '睿蓝汽车', 202, 'ENABLED', 'R'),
+('VEHICLE_BRAND', 'RAM', 203, 'ENABLED', 'R'),
+('VEHICLE_BRAND', 'smart', 204, 'ENABLED', 'S'),
+('VEHICLE_BRAND', '三菱', 205, 'ENABLED', 'S'),
+('VEHICLE_BRAND', '上汽大通MAXUS', 206, 'ENABLED', 'S'),
+('VEHICLE_BRAND', '双环', 207, 'ENABLED', 'S'),
+('VEHICLE_BRAND', '双龙', 208, 'ENABLED', 'S'),
+('VEHICLE_BRAND', '斯巴鲁', 209, 'ENABLED', 'S'),
+('VEHICLE_BRAND', '斯柯达', 210, 'ENABLED', 'S'),
+('VEHICLE_BRAND', 'SWM斯威汽车', 211, 'ENABLED', 'S'),
+('VEHICLE_BRAND', 'SRM鑫源', 212, 'ENABLED', 'S'),
+('VEHICLE_BRAND', '思铭', 213, 'ENABLED', 'S'),
+('VEHICLE_BRAND', '思皓', 214, 'ENABLED', 'S'),
+('VEHICLE_BRAND', 'SERES赛力斯', 215, 'ENABLED', 'S'),
+('VEHICLE_BRAND', '三环十通', 216, 'ENABLED', 'S'),
+('VEHICLE_BRAND', '三龙龙江', 217, 'ENABLED', 'S'),
+('VEHICLE_BRAND', '三一集团', 218, 'ENABLED', 'S'),
+('VEHICLE_BRAND', '陕汽轻卡', 219, 'ENABLED', 'S'),
+('VEHICLE_BRAND', '陕汽商用车', 220, 'ENABLED', 'S'),
+('VEHICLE_BRAND', '陕汽重卡', 221, 'ENABLED', 'S'),
+('VEHICLE_BRAND', '上汽红岩', 222, 'ENABLED', 'S'),
+('VEHICLE_BRAND', '上汽跃进', 223, 'ENABLED', 'S'),
+('VEHICLE_BRAND', '时代汽车（原福田时代）', 224, 'ENABLED', 'S'),
+('VEHICLE_BRAND', '时风', 225, 'ENABLED', 'S'),
+('VEHICLE_BRAND', '时骏', 226, 'ENABLED', 'S'),
+('VEHICLE_BRAND', '斯堪尼亚', 227, 'ENABLED', 'S'),
+('VEHICLE_BRAND', '特斯拉', 228, 'ENABLED', 'T'),
+('VEHICLE_BRAND', '腾势', 229, 'ENABLED', 'T'),
+('VEHICLE_BRAND', '泰卡特', 230, 'ENABLED', 'T'),
+('VEHICLE_BRAND', '天际汽车', 231, 'ENABLED', 'T'),
+('VEHICLE_BRAND', '坦克', 232, 'ENABLED', 'T'),
+('VEHICLE_BRAND', '威麟', 233, 'ENABLED', 'W'),
+('VEHICLE_BRAND', '潍柴英致', 234, 'ENABLED', 'W'),
+('VEHICLE_BRAND', '沃尔沃', 235, 'ENABLED', 'W'),
+('VEHICLE_BRAND', '五菱汽车', 236, 'ENABLED', 'W'),
+('VEHICLE_BRAND', '五十铃', 237, 'ENABLED', 'W'),
+('VEHICLE_BRAND', '魏牌（WEY）', 238, 'ENABLED', 'W'),
+('VEHICLE_BRAND', '蔚来', 239, 'ENABLED', 'W'),
+('VEHICLE_BRAND', '威马汽车', 240, 'ENABLED', 'W'),
+('VEHICLE_BRAND', '现代', 241, 'ENABLED', 'X'),
+('VEHICLE_BRAND', '雪佛兰', 242, 'ENABLED', 'X'),
+('VEHICLE_BRAND', '雪铁龙', 243, 'ENABLED', 'X'),
+('VEHICLE_BRAND', '新凯', 244, 'ENABLED', 'X'),
+('VEHICLE_BRAND', '新特汽车', 245, 'ENABLED', 'X'),
+('VEHICLE_BRAND', '小鹏汽车', 246, 'ENABLED', 'X'),
+('VEHICLE_BRAND', '星途', 247, 'ENABLED', 'X'),
+('VEHICLE_BRAND', '现代商用车 （原四川现代）', 248, 'ENABLED', 'X'),
+('VEHICLE_BRAND', '徐工重卡', 249, 'ENABLED', 'X'),
+('VEHICLE_BRAND', '小虎', 250, 'ENABLED', 'X'),
+('VEHICLE_BRAND', '野马汽车', 251, 'ENABLED', 'Y'),
+('VEHICLE_BRAND', '一汽', 252, 'ENABLED', 'Y'),
+('VEHICLE_BRAND', '英菲尼迪', 253, 'ENABLED', 'Y'),
+('VEHICLE_BRAND', '驭胜', 254, 'ENABLED', 'Y'),
+('VEHICLE_BRAND', '云度', 255, 'ENABLED', 'Y'),
+('VEHICLE_BRAND', '裕路', 256, 'ENABLED', 'Y'),
+('VEHICLE_BRAND', '御捷', 257, 'ENABLED', 'Y'),
+('VEHICLE_BRAND', '云雀汽车', 258, 'ENABLED', 'Y'),
+('VEHICLE_BRAND', '一汽凌河', 259, 'ENABLED', 'Y'),
+('VEHICLE_BRAND', '远程汽车', 260, 'ENABLED', 'Y'),
+('VEHICLE_BRAND', '一汽解放', 261, 'ENABLED', 'Y'),
+('VEHICLE_BRAND', '一汽解放轻卡', 262, 'ENABLED', 'Y'),
+('VEHICLE_BRAND', '一汽柳特', 263, 'ENABLED', 'Y'),
+('VEHICLE_BRAND', '一汽通用', 264, 'ENABLED', 'Y'),
+('VEHICLE_BRAND', '依维柯', 265, 'ENABLED', 'Y'),
+('VEHICLE_BRAND', '中华', 266, 'ENABLED', 'Z'),
+('VEHICLE_BRAND', '中兴', 267, 'ENABLED', 'Z'),
+('VEHICLE_BRAND', '众泰', 268, 'ENABLED', 'Z'),
+('VEHICLE_BRAND', '知豆', 269, 'ENABLED', 'Z'),
+('VEHICLE_BRAND', '之诺', 270, 'ENABLED', 'Z'),
+('VEHICLE_BRAND', '中国重汽VGV', 271, 'ENABLED', 'Z'),
+('VEHICLE_BRAND', '中国重汽成都商用车', 272, 'ENABLED', 'Z'),
+('VEHICLE_BRAND', '重汽HOWO轻卡', 273, 'ENABLED', 'Z'),
+('VEHICLE_BRAND', '重汽豪瀚', 274, 'ENABLED', 'Z'),
+('VEHICLE_BRAND', '重汽豪曼', 275, 'ENABLED', 'Z'),
+('VEHICLE_BRAND', '重汽豪沃（HOWO)', 276, 'ENABLED', 'Z'),
+('VEHICLE_BRAND', '重汽汕德卡', 277, 'ENABLED', 'Z'),
+('VEHICLE_BRAND', '重汽斯太尔', 278, 'ENABLED', 'Z'),
+('VEHICLE_BRAND', '智己汽车', 279, 'ENABLED', 'Z'),
+('VEHICLE_BRAND', '自游家', 280, 'ENABLED', 'Z');
 
 -- ADMIN: 1-15 + 派单 16,19,20-66
 INSERT INTO `role_permission` (`role_id`, `permission_id`)
@@ -551,7 +880,7 @@ SELECT 5, id FROM `permission` WHERE id BETWEEN 1 AND 15
    OR id IN (16, 17, 19)
    OR id BETWEEN 20 AND 66
    OR id IN (68, 69, 70, 71)
-   OR id BETWEEN 72 AND 79;
+   OR id BETWEEN 72 AND 80;
 
 -- DISPATCHER: user:query（排班选人）+ 派单 + 车辆 + 片区 + 排班（无 user:manage 菜单）
 INSERT INTO `role_permission` (`role_id`, `permission_id`)
@@ -566,13 +895,13 @@ INSERT INTO `role_permission` (`role_id`, `permission_id`) VALUES (3, 18);
 INSERT INTO `role_permission` (`role_id`, `permission_id`)
 SELECT 3, id FROM `permission` WHERE id BETWEEN 53 AND 62 OR id = 67 OR id = 77;
 
--- PARKING_ADMIN 拥有停车场与扣留车辆管理（扣留入库 48 已移至救援员移动端）
+-- PARKING_ADMIN 拥有停车场与扣留车辆管理，含不关联工单的入库
 INSERT INTO `role_permission` (`role_id`, `permission_id`)
-SELECT 4, id FROM `permission` WHERE id = 19 OR (id BETWEEN 42 AND 52 AND id <> 48);
+SELECT 4, id FROM `permission` WHERE id = 19 OR id BETWEEN 42 AND 52 OR id = 80;
 
 -- admin 用户密码为 BCrypt(admin123)
 INSERT INTO `user` (`username`, `email`, `password`, `phone`, `real_name`, `status`) VALUES
-('admin', 'admin@example.com', '$2a$10$tRbGvdiWK.72JRbBlUYmB.3K2h44sbb20U3qKWrAeggv0.lbqUhzW', '13800000000', '系统管理员', 1);
+('admin', 'admin@example.com', '$2a$10$xOiq0HbnZgP/0vO3XMUqzujFkA6Rx1bmsbtcHMI.WmiqAU8LibVGy', '13800000000', '系统管理员', 1);
 
 INSERT INTO `user_role` (`user_id`, `role_id`) VALUES (1, 5);
 
@@ -643,3 +972,194 @@ INSERT INTO `detained_vehicle`
  NOW(), NULL, NULL, 1, NULL, '在库样例'),
 ('DV202609070002', '20260907000002', '粤B·扣留02', '货车', 1, 1, NULL, '南山交警大队', 'OUT',
  DATE_SUB(NOW(), INTERVAL 2 DAY), DATE_SUB(NOW(), INTERVAL 1 DAY), NULL, 1, 1, '已出库样例');
+
+-- Legacy accounts. Same as migrate_2026-12-17_legacy_accounts.sql
+INSERT INTO `role` (`role_name`, `role_code`, `description`)
+SELECT '金龙管理员', 'YARD_ADMIN', '旧后台管理员：车辆维护、会员、品牌与车型查看' FROM DUAL
+WHERE NOT EXISTS (SELECT 1 FROM `role` WHERE `role_code` = 'YARD_ADMIN');
+INSERT INTO `role` (`role_name`, `role_code`, `description`)
+SELECT '车辆录入', 'MINI_ENTRY', '小程序录入：查询、入库、上传' FROM DUAL
+WHERE NOT EXISTS (SELECT 1 FROM `role` WHERE `role_code` = 'MINI_ENTRY');
+INSERT INTO `role` (`role_name`, `role_code`, `description`)
+SELECT '车辆出场', 'MINI_EXIT', '小程序出场：查询、出库、出场照片' FROM DUAL
+WHERE NOT EXISTS (SELECT 1 FROM `role` WHERE `role_code` = 'MINI_EXIT');
+INSERT INTO `role` (`role_name`, `role_code`, `description`)
+SELECT '默认组', 'MINI_DEFAULT', '小程序默认组：录入和出场' FROM DUAL
+WHERE NOT EXISTS (SELECT 1 FROM `role` WHERE `role_code` = 'MINI_DEFAULT');
+INSERT INTO `role` (`role_name`, `role_code`, `description`)
+SELECT '一大队', 'BRIGADE_1', '后台只查看一大队车辆' FROM DUAL
+WHERE NOT EXISTS (SELECT 1 FROM `role` WHERE `role_code` = 'BRIGADE_1');
+INSERT INTO `role` (`role_name`, `role_code`, `description`)
+SELECT '二大队', 'BRIGADE_2', '后台只查看二大队车辆' FROM DUAL
+WHERE NOT EXISTS (SELECT 1 FROM `role` WHERE `role_code` = 'BRIGADE_2');
+INSERT INTO `role` (`role_name`, `role_code`, `description`)
+SELECT '三大队', 'BRIGADE_3', '后台账号三大队，查看的是八大队车辆' FROM DUAL
+WHERE NOT EXISTS (SELECT 1 FROM `role` WHERE `role_code` = 'BRIGADE_3');
+INSERT INTO `role` (`role_name`, `role_code`, `description`)
+SELECT '交警支队', 'BRIGADE_ZHI', '后台查看一大队、二大队、八大队车辆' FROM DUAL
+WHERE NOT EXISTS (SELECT 1 FROM `role` WHERE `role_code` = 'BRIGADE_ZHI');
+
+INSERT INTO `role_permission` (`role_id`, `permission_id`)
+SELECT r.id, p.id
+FROM `role` r
+JOIN `permission` p ON p.permission_code IN (
+    'detain:manage', 'detain:query', 'detain:add', 'detain:edit', 'detain:out',
+    'detain:clear', 'detain:delete', 'detain:print', 'parking:query',
+    'user:manage', 'user:query', 'user:add', 'user:edit', 'user:delete',
+    'dict:manage', 'dict:query', 'vehicle-type:manage', 'vehicle-type:query'
+)
+WHERE r.role_code = 'YARD_ADMIN'
+  AND NOT EXISTS (
+      SELECT 1 FROM `role_permission` rp WHERE rp.role_id = r.id AND rp.permission_id = p.id
+  );
+
+INSERT INTO `role_permission` (`role_id`, `permission_id`)
+SELECT r.id, p.id
+FROM `role` r
+JOIN `permission` p ON p.permission_code IN ('detain:query', 'detain:add', 'parking:query')
+WHERE r.role_code = 'MINI_ENTRY'
+  AND NOT EXISTS (
+      SELECT 1 FROM `role_permission` rp WHERE rp.role_id = r.id AND rp.permission_id = p.id
+  );
+
+INSERT INTO `role_permission` (`role_id`, `permission_id`)
+SELECT r.id, p.id
+FROM `role` r
+JOIN `permission` p ON p.permission_code IN ('detain:query', 'detain:out', 'parking:query')
+WHERE r.role_code = 'MINI_EXIT'
+  AND NOT EXISTS (
+      SELECT 1 FROM `role_permission` rp WHERE rp.role_id = r.id AND rp.permission_id = p.id
+  );
+
+INSERT INTO `role_permission` (`role_id`, `permission_id`)
+SELECT r.id, p.id
+FROM `role` r
+JOIN `permission` p ON p.permission_code IN ('detain:query', 'detain:add', 'detain:out', 'parking:query')
+WHERE r.role_code = 'MINI_DEFAULT'
+  AND NOT EXISTS (
+      SELECT 1 FROM `role_permission` rp WHERE rp.role_id = r.id AND rp.permission_id = p.id
+  );
+
+INSERT INTO `role_permission` (`role_id`, `permission_id`)
+SELECT r.id, p.id
+FROM `role` r
+JOIN `permission` p ON p.permission_code IN ('detain:manage', 'detain:query', 'parking:query')
+WHERE r.role_code IN ('BRIGADE_1', 'BRIGADE_2', 'BRIGADE_3', 'BRIGADE_ZHI')
+  AND NOT EXISTS (
+      SELECT 1 FROM `role_permission` rp WHERE rp.role_id = r.id AND rp.permission_id = p.id
+  );
+
+INSERT INTO `role_detain_dept` (`role_id`, `dept_name`)
+SELECT r.id, d.dept_name
+FROM `role` r
+JOIN (
+    SELECT 'BRIGADE_1' AS role_code, '一大队' AS dept_name
+    UNION ALL SELECT 'BRIGADE_2', '二大队'
+    UNION ALL SELECT 'BRIGADE_3', '八大队'
+    UNION ALL SELECT 'BRIGADE_ZHI', '一大队'
+    UNION ALL SELECT 'BRIGADE_ZHI', '二大队'
+    UNION ALL SELECT 'BRIGADE_ZHI', '八大队'
+) d ON d.role_code = r.role_code
+WHERE NOT EXISTS (
+    SELECT 1 FROM `role_detain_dept` x WHERE x.role_id = r.id AND x.dept_name = d.dept_name
+);
+
+-- admin 同时是旧后台超级账号，只改密码，保留系统管理员角色。
+UPDATE `user`
+SET `password` = '$2a$10$xOiq0HbnZgP/0vO3XMUqzujFkA6Rx1bmsbtcHMI.WmiqAU8LibVGy'
+WHERE `username` = 'admin';
+
+-- username, email, phone, real_name, role_code
+-- phone 空串写成 NULL。同一账号可插多行以挂多个角色。
+INSERT INTO `user` (`username`, `email`, `password`, `phone`, `real_name`, `status`)
+SELECT v.username, CONCAT(v.username, '@legacy.local'),
+       '$2a$10$xOiq0HbnZgP/0vO3XMUqzujFkA6Rx1bmsbtcHMI.WmiqAU8LibVGy',
+       NULLIF(v.phone, ''), v.real_name, 1
+FROM (
+    SELECT 'jinlong' AS username, '' AS phone, '金龙管理员' AS real_name
+    UNION ALL SELECT 'chenym', '', '陈奕铭'
+    UNION ALL SELECT 'luyongq', '', '陆永清'
+    UNION ALL SELECT 'shenhongp', '15268328085', '沈洪萍'
+    UNION ALL SELECT 'zhangjw', '18057308787', '张竞炜'
+    UNION ALL SELECT 'lihaim', '', '李海民'
+    UNION ALL SELECT 'caohm', '', '曹海良'
+    UNION ALL SELECT 'tanzh', '', '谈振华'
+    UNION ALL SELECT 'zhurh', '', '朱荣华'
+    UNION ALL SELECT 'daijj', '', '戴建军'
+    UNION ALL SELECT 'zhouwz', '', '周伟忠'
+    UNION ALL SELECT 'wuguom', '', '吴国明'
+    UNION ALL SELECT 'gaoxf', '', '高学峰'
+    UNION ALL SELECT 'taozx', '', '陶志先'
+    UNION ALL SELECT 'zhangxj', '', '张晓军'
+    UNION ALL SELECT 'yanggq', '', '杨根泉'
+    UNION ALL SELECT 'chengjl', '', '程晋龙'
+    UNION ALL SELECT 'wangyx', '', '王叶祥'
+    UNION ALL SELECT 'zhangqf', '', '张其峰'
+    UNION ALL SELECT 'feihw', '', '费宏伟'
+    UNION ALL SELECT 'feizr', '13967353338', '费峥嵘'
+    UNION ALL SELECT 'gaomq', '15557364675', '高铭泉'
+    UNION ALL SELECT 'zhouhh', '13706733110', '周海华'
+    UNION ALL SELECT 'fangmd', '18358344578', '方明东'
+    UNION ALL SELECT 'daiwenjie', '18258314906', '代文杰'
+    UNION ALL SELECT 'tangyit', '13758076079', '唐怡涛'
+    UNION ALL SELECT 'guanrx', '18157343000', '管荣翔'
+    UNION ALL SELECT 'chuchangyuan', '17757363816', '出场员'
+    UNION ALL SELECT 'fangrh', '', '方荣华'
+    UNION ALL SELECT 'taojz', '', '陶加忠'
+    UNION ALL SELECT 'tcc123', '17757387190', '出场员2'
+    UNION ALL SELECT 'zhangyx', '13706581719', '张宇翔'
+    UNION ALL SELECT 'dongsd', '13575349526', '董顺党'
+    UNION ALL SELECT 'yidadui', '', '一大队'
+    UNION ALL SELECT 'erdadui', '', '二大队'
+    UNION ALL SELECT 'sandadui', '', '三大队'
+    UNION ALL SELECT 'zhidui', '', '交警支队'
+) v
+WHERE NOT EXISTS (SELECT 1 FROM `user` u WHERE u.username = v.username);
+
+INSERT INTO `user_role` (`user_id`, `role_id`)
+SELECT u.id, r.id
+FROM (
+    SELECT 'jinlong' AS username, 'YARD_ADMIN' AS role_code
+    UNION ALL SELECT 'jinlong', 'MINI_DEFAULT'
+    UNION ALL SELECT 'chenym', 'MINI_DEFAULT'
+    UNION ALL SELECT 'luyongq', 'MINI_DEFAULT'
+    UNION ALL SELECT 'shenhongp', 'MINI_DEFAULT'
+    UNION ALL SELECT 'zhangjw', 'MINI_DEFAULT'
+    UNION ALL SELECT 'lihaim', 'MINI_ENTRY'
+    UNION ALL SELECT 'caohm', 'MINI_ENTRY'
+    UNION ALL SELECT 'tanzh', 'MINI_ENTRY'
+    UNION ALL SELECT 'zhurh', 'MINI_ENTRY'
+    UNION ALL SELECT 'daijj', 'MINI_ENTRY'
+    UNION ALL SELECT 'zhouwz', 'MINI_ENTRY'
+    UNION ALL SELECT 'wuguom', 'MINI_ENTRY'
+    UNION ALL SELECT 'gaoxf', 'MINI_ENTRY'
+    UNION ALL SELECT 'taozx', 'MINI_ENTRY'
+    UNION ALL SELECT 'zhangxj', 'MINI_ENTRY'
+    UNION ALL SELECT 'yanggq', 'MINI_ENTRY'
+    UNION ALL SELECT 'chengjl', 'MINI_ENTRY'
+    UNION ALL SELECT 'wangyx', 'MINI_ENTRY'
+    UNION ALL SELECT 'zhangqf', 'MINI_ENTRY'
+    UNION ALL SELECT 'feihw', 'MINI_ENTRY'
+    UNION ALL SELECT 'feizr', 'MINI_ENTRY'
+    UNION ALL SELECT 'gaomq', 'MINI_ENTRY'
+    UNION ALL SELECT 'zhouhh', 'MINI_ENTRY'
+    UNION ALL SELECT 'fangmd', 'MINI_ENTRY'
+    UNION ALL SELECT 'daiwenjie', 'MINI_ENTRY'
+    UNION ALL SELECT 'tangyit', 'MINI_ENTRY'
+    UNION ALL SELECT 'guanrx', 'MINI_ENTRY'
+    UNION ALL SELECT 'chuchangyuan', 'MINI_EXIT'
+    UNION ALL SELECT 'fangrh', 'MINI_EXIT'
+    UNION ALL SELECT 'taojz', 'MINI_EXIT'
+    UNION ALL SELECT 'tcc123', 'MINI_EXIT'
+    UNION ALL SELECT 'zhangyx', 'MINI_EXIT'
+    UNION ALL SELECT 'dongsd', 'MINI_EXIT'
+    UNION ALL SELECT 'yidadui', 'BRIGADE_1'
+    UNION ALL SELECT 'erdadui', 'BRIGADE_2'
+    UNION ALL SELECT 'sandadui', 'BRIGADE_3'
+    UNION ALL SELECT 'zhidui', 'BRIGADE_ZHI'
+) v
+JOIN `user` u ON u.username = v.username
+JOIN `role` r ON r.role_code = v.role_code
+WHERE NOT EXISTS (
+    SELECT 1 FROM `user_role` ur WHERE ur.user_id = u.id AND ur.role_id = r.id
+);

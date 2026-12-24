@@ -1,6 +1,7 @@
 import * as dd from 'dingtalk-jsapi'
 import { fetchJsapiConfig } from '../../api/dingtalk'
 import { isDingTalk } from './env.js'
+import { getCurrentFix } from '../locateCurrent.js'
 
 const JS_API_LIST = [
   'device.geolocation.get',
@@ -74,22 +75,7 @@ function isH5() {
  * @returns {Promise<{longitude:number,latitude:number,accuracy?:number}>}
  */
 function getBrowserLocation() {
-  if (!navigator.geolocation) {
-    return Promise.reject(new Error('h5-no-geolocation'))
-  }
-  return new Promise((resolve, reject) => {
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        resolve({
-          longitude: pos.coords.longitude,
-          latitude: pos.coords.latitude,
-          accuracy: pos.coords.accuracy
-        })
-      },
-      (err) => reject(err),
-      { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 }
-    )
-  })
+  return getCurrentFix()
 }
 
 function getUniLocation() {

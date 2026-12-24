@@ -48,7 +48,7 @@
         {{ !hasAccidentVehicles
           ? '入库前需要事故车牌，并且由你认领。请先在任务详情补录车牌、签到并认领。'
           : existing && accidentVehicles.length
-            ? `车牌 ${existing.plateNo || '-'} 已有在库记录，同一辆车不能重复入库；请在「继续登记其他事故车」里切换。`
+            ? `车牌 ${existing.plateNo || '-'} 已有未出场记录，同一辆车不能重复入库；请在「继续登记其他事故车」里切换。`
             : '本工单你负责的事故车都已入库或已拖离；如需继续登记，请先在任务详情认领事故车。' }}
       </view>
       <view class="btn-ghost" style="margin-top: 24rpx" @click="goBack">返回</view>
@@ -108,11 +108,15 @@
         </view>
         <view class="field">
           <view class="field-label">厂牌型号</view>
-          <input class="field-input" v-model="form.brandModel" placeholder="请填写厂牌型号" />
+          <BrandPicker v-model="form.brandModel" :brands="brands" placeholder="请选择或填写厂牌型号" />
         </view>
         <view class="field">
           <view class="field-label">车辆类型</view>
-          <input class="field-input" v-model="form.vehicleType" placeholder="请填写车辆类型" />
+          <picker mode="selector" :range="typeNames" @change="onTypePick">
+            <view class="field-input picker-value" :class="{ placeholder: !form.vehicleType }">
+              {{ form.vehicleType || '请选择车辆类型' }}
+            </view>
+          </picker>
         </view>
         <view class="field">
           <view class="field-label">车辆颜色</view>
@@ -124,7 +128,7 @@
         </view>
         <view class="field">
           <view class="field-label">行驶里程</view>
-          <input class="field-input" v-model="form.mileage" placeholder="请填写行驶里程" />
+          <input class="field-input" v-model="form.mileage" placeholder="请填写行驶里程，单位公里" />
         </view>
         <view class="field">
           <view class="field-label">重要装备</view>
@@ -136,6 +140,10 @@
             <view class="radio" :class="{ on: form.hasKey === 'YES' }" @click="form.hasKey = 'YES'">有</view>
             <view class="radio" :class="{ on: form.hasKey === 'NO' }" @click="form.hasKey = 'NO'">无</view>
           </view>
+        </view>
+        <view class="field">
+          <view class="field-label">钥匙编号</view>
+          <input class="field-input" v-model="form.keyNo" placeholder="钥匙柜格号，可不填" />
         </view>
       </view>
 
@@ -253,7 +261,11 @@
           <input class="field-input" v-model="form.stallNo" placeholder="请填写车位编号" />
         </view>
         <view class="field">
-          <view class="field-label">停放照片</view>
+          <view class="field-label">原区域</view>
+          <input class="field-input" v-model="form.sourceArea" placeholder="如三大队，可不填" />
+        </view>
+        <view class="field">
+          <view class="field-label">入场照片</view>
           <view class="media-grid">
             <image
               v-for="m in existingParkPhotos"
@@ -315,7 +327,7 @@ import {
   detainInTask,
   getTaskEntryNo,
   uploadDetainPhoto,
-  listDictOptions,
+  listLegacyDetainOptions,
   getDetainDetail,
   listDetainMedia,
   updateDetainInfo
@@ -324,13 +336,17 @@ import { getMe } from '../../api/auth'
 import { mediaUrl } from '../../utils/request'
 import { requirePageAccess } from '../../utils/guard.js'
 import { chooseImage } from '../../utils/chooseImage.js'
+import BrandPicker from '../../components/BrandPicker.vue'
+import { getCurrentFix } from '../../utils/locateCurrent.js'
 
 const reasons = [
   { label: '事故', value: 'ACCIDENT' },
   { label: '违法', value: 'ILLEGAL' },
   { label: '救援', value: 'RESCUE' }
 ]
-const colorNames = ['黑', '白', '银', '灰', '红', '蓝', '绿', '黄', '其他']
+const typeNames = ref([])
+const colorNames = ref([])
+const brands = ref([])
 
 const id = ref(null)
 const detainId = ref(null)
@@ -360,6 +376,8 @@ const form = reactive({
   mileage: '',
   importantEquipment: '无',
   hasKey: '',
+  keyNo: '',
+  sourceArea: '',
   detainDept: '',
   rescuerName: '',
   rescueReason: 'ACCIDENT',
@@ -433,7 +451,7 @@ const existingLotName = computed(() => {
 })
 
 function detainStatusText(status) {
-  const map = { IN_YARD: '在库', OUT: '已出库', CLEARED: '已清理' }
+  const map = { IN_YARD: '未出场', OUT: '已出场', CLEARED: '已清理' }
   return map[status] || status || '-'
 }
 
@@ -507,7 +525,7 @@ async function loadEditDetain() {
       return
     }
     if (d.status !== 'IN_YARD') {
-      uni.showToast({ title: '已出库记录不可修改', icon: 'none' })
+      uni.showToast({ title: '已出场记录不可修改', icon: 'none' })
       uni.navigateBack()
       return
     }
@@ -521,6 +539,8 @@ async function loadEditDetain() {
     form.mileage = d.mileage || ''
     form.importantEquipment = d.importantEquipment || '无'
     form.hasKey = d.hasKey || ''
+    form.keyNo = d.keyNo || ''
+    form.sourceArea = d.sourceArea || ''
     form.detainDept = d.detainDept || ''
     form.rescuerName = d.rescuerName || form.rescuerName
     form.rescueReason = d.rescueReason || form.rescueReason
@@ -629,15 +649,19 @@ async function loadLots() {
 
 async function loadDicts() {
   try {
-    const [deptRes, methodRes] = await Promise.all([
-      listDictOptions('DETAIN_DEPT'),
-      listDictOptions('RESCUE_METHOD')
-    ])
-    detainDepts.value = deptRes.data || []
-    rescueMethods.value = methodRes.data || []
+    const legacyRes = await listLegacyDetainOptions()
+    const legacy = legacyRes.data || {}
+    detainDepts.value = (legacy.depts || []).map((name) => ({ name }))
+    rescueMethods.value = (legacy.methods || []).map((name) => ({ name }))
+    typeNames.value = legacy.types || []
+    colorNames.value = legacy.colors || []
+    brands.value = legacy.brands || []
   } catch (_) {
     detainDepts.value = []
     rescueMethods.value = []
+    typeNames.value = []
+    colorNames.value = []
+    brands.value = []
   }
 }
 
@@ -653,9 +677,12 @@ async function loadAreas(lotId) {
   }
 }
 
+function onTypePick(e) {
+  form.vehicleType = typeNames.value[Number(e.detail.value)] || ''
+}
+
 function onColorPick(e) {
-  const i = Number(e.detail.value)
-  form.vehicleColor = colorNames[i] || ''
+  form.vehicleColor = colorNames.value[Number(e.detail.value)] || ''
 }
 
 function onDetainDeptPick(e) {
@@ -736,24 +763,14 @@ function previewServerList(list, filePath) {
   uni.previewImage({ urls, current: mediaUrl(filePath) })
 }
 
-function fillLocation() {
-  const apply = (lng, lat) => {
-    const text = `${lat.toFixed(6)},${lng.toFixed(6)}`
+async function fillLocation() {
+  try {
+    const fix = await getCurrentFix()
+    const text = fix.address || `${Number(fix.latitude).toFixed(6)},${Number(fix.longitude).toFixed(6)}`
     form.rescueAddress = form.rescueAddress ? `${form.rescueAddress} ${text}` : text
+  } catch (_) {
+    uni.showToast({ title: '定位失败', icon: 'none' })
   }
-  if (typeof navigator !== 'undefined' && navigator.geolocation) {
-    navigator.geolocation.getCurrentPosition(
-      (pos) => apply(pos.coords.longitude, pos.coords.latitude),
-      () => uni.showToast({ title: '定位失败', icon: 'none' }),
-      { enableHighAccuracy: true, timeout: 10000 }
-    )
-    return
-  }
-  uni.getLocation({
-    type: 'gcj02',
-    success: (r) => apply(r.longitude, r.latitude),
-    fail: () => uni.showToast({ title: '定位失败', icon: 'none' })
-  })
 }
 
 function onPrimary() {
@@ -803,6 +820,8 @@ async function onSubmit() {
   put('mileage', form.mileage)
   put('importantEquipment', form.importantEquipment)
   put('hasKey', form.hasKey)
+  put('keyNo', form.keyNo)
+  put('sourceArea', form.sourceArea)
   put('detainDept', form.detainDept)
   put('rescueReason', form.rescueReason)
   put('rescueMethod', form.rescueMethod)
@@ -876,6 +895,7 @@ function resetFormFor(vehicle) {
   form.mileage = ''
   form.importantEquipment = '无'
   form.hasKey = ''
+  form.keyNo = ''
   form.stallNo = ''
   form.remark = ''
   form.rescueTime = formatNow()

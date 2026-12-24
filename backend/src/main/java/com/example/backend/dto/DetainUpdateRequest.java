@@ -13,9 +13,11 @@ public class DetainUpdateRequest {
     private String mileage;
     private String importantEquipment;
     private String hasKey;
+    private String keyNo;
     private Long parkingLotId;
     private Long parkingAreaId;
     private String stallNo;
+    private String sourceArea;
     private Long dispatchOrderId;
     private String detainDept;
     private String rescuerName;
@@ -24,4 +26,5 @@ public class DetainUpdateRequest {
     private LocalDateTime rescueTime;
     private String rescueAddress;
     private String remark;
+    private LocalDateTime inTime;
 }

@@ -156,3 +156,7 @@ export function updateDetainInfo(detainId, data) {
 export function listDictOptions(type) {
   return request({ url: '/dict/enabled', data: { type }, showError: false })
 }
+
+export function listLegacyDetainOptions() {
+  return request({ url: '/legacy/detain-options', showError: false })
+}

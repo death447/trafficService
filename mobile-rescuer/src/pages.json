@@ -99,6 +99,37 @@
       "style": {
         "navigationBarTitleText": "扫码查找"
       }
+    },
+    {
+      "path": "pages/detain/query",
+      "style": {
+        "navigationBarTitleText": "车辆查询",
+        "onReachBottomDistance": 80
+      }
+    },
+    {
+      "path": "pages/detain/checkin",
+      "style": {
+        "navigationBarTitleText": "车辆录入"
+      }
+    },
+    {
+      "path": "pages/detain/stats",
+      "style": {
+        "navigationBarTitleText": "车辆统计"
+      }
+    },
+    {
+      "path": "pages/detain/yards",
+      "style": {
+        "navigationBarTitleText": "车辆车场"
+      }
+    },
+    {
+      "path": "pages/detain/yard-cars",
+      "style": {
+        "navigationBarTitleText": "场内车辆"
+      }
     }
   ],
   "globalStyle": {

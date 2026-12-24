@@ -169,6 +169,7 @@
             {{ detainStatusText(d.status) }}
           </text>
         </view>
+        <view class="line">{{ d.plateNo || '无牌' }} · {{ d.vehicleType || '类型未填' }} · {{ d.vehicleColor || '颜色未填' }}</view>
         <view class="line" v-if="d.entryNo">入场编号：{{ d.entryNo }}</view>
         <view class="line">停放：{{ detainParkText(d) }}</view>
         <view class="line" v-if="d.inTime">入库时间：{{ formatTime(d.inTime) }}</view>
@@ -379,8 +380,8 @@ function handleStatusText(status) {
 
 function detainStatusText(status) {
   const map = {
-    IN_YARD: '在库',
-    OUT: '已出库',
+    IN_YARD: '未出场',
+    OUT: '已出场',
     CLEARED: '已清理'
   }
   return map[status] || status || '-'

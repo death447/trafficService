@@ -19,8 +19,13 @@ public class SysDictService {
 
     public static final String TYPE_DETAIN_DEPT = "DETAIN_DEPT";
     public static final String TYPE_RESCUE_METHOD = "RESCUE_METHOD";
+    public static final String TYPE_VEHICLE_TYPE = "VEHICLE_TYPE";
+    public static final String TYPE_VEHICLE_COLOR = "VEHICLE_COLOR";
+    public static final String TYPE_VEHICLE_BRAND = "VEHICLE_BRAND";
 
-    private static final Set<String> TYPES = Set.of(TYPE_DETAIN_DEPT, TYPE_RESCUE_METHOD);
+    private static final Set<String> TYPES = Set.of(
+            TYPE_DETAIN_DEPT, TYPE_RESCUE_METHOD, TYPE_VEHICLE_TYPE, TYPE_VEHICLE_COLOR,
+            TYPE_VEHICLE_BRAND);
 
     @Autowired
     private SysDictItemMapper mapper;

@@ -16,14 +16,25 @@ export function updateDetain(id, data) {
   return request.put(`/detain/${id}`, data)
 }
 
-export function checkOutDetain(id) {
-  return request.post(`/detain/${id}/out`)
+export function checkOutDetain(id, data) {
+  return request.post(`/detain/${id}/out`, data || {})
 }
 
-export function clearDetain(id) {
-  return request.post(`/detain/${id}/clear`)
+export function clearDetain(id, data) {
+  return request.post(`/detain/${id}/clear`, data || {})
+}
+
+export function deleteDetain(id) {
+  return request.delete(`/detain/${id}`)
 }
 
 export function listDetainMedia(id) {
   return request.get(`/detain/${id}/media`)
+}
+
+export function uploadDetainMedia(id, file, bizType) {
+  const data = new FormData()
+  data.append('file', file)
+  data.append('bizType', bizType)
+  return request.post(`/detain/${id}/media`, data)
 }

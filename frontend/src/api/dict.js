@@ -8,6 +8,10 @@ export function listEnabledDict(type) {
   return request.get('/dict/enabled', { params: { type } })
 }
 
+export function listLegacyDetainOptions() {
+  return request.get('/legacy/detain-options')
+}
+
 export function createDictItem(data) {
   return request.post('/dict', data)
 }

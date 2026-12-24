@@ -16,9 +16,11 @@ public class DetainedVehicle {
     private String mileage;
     private String importantEquipment;
     private String hasKey;
+    private String keyNo;
     private Long parkingLotId;
     private Long parkingAreaId;
     private String stallNo;
+    private String sourceArea;
     private Long dispatchOrderId;
     private String detainDept;
     private String rescuerName;
@@ -31,7 +33,9 @@ public class DetainedVehicle {
     private LocalDateTime outTime;
     private LocalDateTime clearedAt;
     private Long operatorInId;
+    private String operatorInName;
     private Long operatorOutId;
+    private String operatorOutName;
     private String remark;
     private LocalDateTime createTime;
     private LocalDateTime updateTime;

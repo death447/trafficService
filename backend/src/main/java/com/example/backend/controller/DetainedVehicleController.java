@@ -3,7 +3,9 @@ package com.example.backend.controller;
 import com.example.backend.annotation.OperationLog;
 import com.example.backend.common.PageParams;
 import com.example.backend.common.Result;
+import com.example.backend.dto.DetainClearRequest;
 import com.example.backend.dto.DetainInRequest;
+import com.example.backend.dto.DetainOutRequest;
 import com.example.backend.dto.DetainUpdateRequest;
 import com.example.backend.entity.DetainMedia;
 import com.example.backend.entity.DetainedVehicle;
@@ -15,6 +17,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 
@@ -35,10 +38,45 @@ public class DetainedVehicleController {
             @RequestParam(required = false) String detainNo,
             @RequestParam(required = false) String status,
             @RequestParam(required = false) Long parkingLotId,
-            @RequestParam(required = false) String detainDept) {
+            @RequestParam(required = false) String detainDept,
+            @RequestParam(required = false) String rescuerName,
+            @RequestParam(required = false) String inTimeFrom,
+            @RequestParam(required = false) String inTimeTo,
+            @RequestParam(required = false) String outTimeFrom,
+            @RequestParam(required = false) String outTimeTo,
+            @RequestParam(required = false) String keyword) {
         PageParams pp = PageParams.normalize(page, size);
         return Result.success(detainedVehicleService.list(
-                plateNo, detainNo, status, parkingLotId, detainDept, pp));
+                plateNo, detainNo, status, parkingLotId, detainDept, rescuerName,
+                parseTime(inTimeFrom), parseTime(inTimeTo), parseTime(outTimeFrom), parseTime(outTimeTo),
+                keyword, pp));
+    }
+
+    @GetMapping("/entry-no")
+    @PreAuthorize("hasAuthority('detain:add')")
+    public Result<Map<String, String>> entryNo() {
+        return Result.success(Map.of("entryNo", detainedVehicleService.allocateEntryNo()));
+    }
+
+    @GetMapping("/stats")
+    @PreAuthorize("hasAuthority('detain:query')")
+    public Result<Map<String, Object>> stats(@RequestParam(required = false) String status) {
+        return Result.success(detainedVehicleService.typeDeptStats(status));
+    }
+
+    @GetMapping("/yards")
+    @PreAuthorize("hasAuthority('detain:query')")
+    public Result<List<Map<String, Object>>> yards() {
+        return Result.success(detainedVehicleService.parkingYards());
+    }
+
+    @GetMapping("/yards/unassigned")
+    @PreAuthorize("hasAuthority('detain:query')")
+    public Result<Map<String, Object>> unassigned(
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "10") int size,
+            @RequestParam(required = false) String status) {
+        return Result.success(detainedVehicleService.listUnassigned(status, PageParams.normalize(page, size)));
     }
 
     @GetMapping("/active-orders")
@@ -93,9 +131,10 @@ public class DetainedVehicleController {
     @PostMapping("/{id}/out")
     @OperationLog(module = "扣留车辆", action = "出库", bizType = "detained_vehicle", bizNo = "#id")
     @PreAuthorize("hasAuthority('detain:out')")
-    public Result<Void> checkOut(@PathVariable Long id) {
+    public Result<Void> checkOut(@PathVariable Long id, @RequestBody(required = false) DetainOutRequest request) {
         try {
-            boolean success = detainedVehicleService.checkOut(id, currentUserId());
+            LocalDateTime outTime = request == null ? null : request.getOutTime();
+            boolean success = detainedVehicleService.checkOut(id, currentUserId(), outTime);
             if (success) {
                 return Result.success(null);
             }
@@ -108,13 +147,26 @@ public class DetainedVehicleController {
     @PostMapping("/{id}/clear")
     @OperationLog(module = "扣留车辆", action = "清理", bizType = "detained_vehicle", bizNo = "#id")
     @PreAuthorize("hasAuthority('detain:clear')")
-    public Result<Void> clear(@PathVariable Long id) {
+    public Result<Void> clear(@PathVariable Long id, @RequestBody(required = false) DetainClearRequest request) {
         try {
-            boolean success = detainedVehicleService.clear(id);
+            LocalDateTime clearedAt = request == null ? null : request.getClearedAt();
+            boolean success = detainedVehicleService.clear(id, clearedAt);
             if (success) {
                 return Result.success(null);
             }
             return Result.error("清理失败");
+        } catch (RuntimeException e) {
+            return Result.error(e.getMessage());
+        }
+    }
+
+    @DeleteMapping("/{id}")
+    @OperationLog(module = "扣留车辆", action = "删除误入库", bizType = "detained_vehicle", bizNo = "#id")
+    @PreAuthorize("hasAuthority('detain:delete')")
+    public Result<Void> deleteInYard(@PathVariable Long id) {
+        try {
+            detainedVehicleService.deleteInYard(id);
+            return Result.success(null);
         } catch (RuntimeException e) {
             return Result.error(e.getMessage());
         }
@@ -132,7 +184,7 @@ public class DetainedVehicleController {
 
     @PostMapping("/{id}/media")
     @OperationLog(module = "扣留车辆", action = "上传取证材料", bizType = "detained_vehicle", bizNo = "#id")
-    @PreAuthorize("hasAuthority('detain:add')")
+    @PreAuthorize("hasAuthority('detain:add') or hasAuthority('detain:out')")
     public Result<DetainMedia> addMedia(
             @PathVariable Long id,
             @RequestParam MultipartFile file,
@@ -154,6 +206,17 @@ public class DetainedVehicleController {
         } catch (RuntimeException e) {
             return Result.error(e.getMessage());
         }
+    }
+
+    private LocalDateTime parseTime(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String text = raw.trim().replace(' ', 'T');
+        if (text.length() == 16) {
+            text = text + ":00";
+        }
+        return LocalDateTime.parse(text);
     }
 
     private Long currentUserId() {

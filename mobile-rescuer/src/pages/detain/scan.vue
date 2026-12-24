@@ -2,11 +2,11 @@
   <view class="page">
     <view class="card">
       <view class="field">
-        <view class="field-label">扣押编号</view>
+        <view class="field-label">入场编号、车牌号或扣押编号</view>
         <input
           class="field-input"
           v-model="payload"
-          placeholder="请输入或扫描扣押编号"
+          placeholder="输入入场编号、车牌号或扣押编号"
           confirm-type="search"
           @confirm="onFind"
         />
@@ -38,7 +38,7 @@ async function lookup(raw) {
   const text = normalizeHangtagText(raw)
   const pre = matchHangtag([], text)
   if (pre.kind === 'empty') {
-    uni.showToast({ title: '请输入或扫描扣押编号', icon: 'none' })
+    uni.showToast({ title: '请输入入场编号、车牌号或扣押编号', icon: 'none' })
     return
   }
   if (pre.kind === 'bind-qr') {
@@ -46,19 +46,24 @@ async function lookup(raw) {
     return
   }
   try {
-    const res = await listDetains({ detainNo: text, page: 1, size: 10 })
+    const res = await listDetains({ keyword: text, page: 1, size: 20 })
     const list = res.data?.list || []
-    const hit = matchHangtag(list, text)
-    if (hit.kind === 'in-yard') {
-      uni.navigateTo({ url: `/pages/detain/detail?id=${hit.record.id}` })
+    const exact = list.filter((row) => sameCode(row?.detainNo, text) || sameCode(row?.entryNo, text) || sameCode(row?.plateNo, text))
+    const hits = exact.length ? exact : list
+    if (hits.length === 1) {
+      uni.navigateTo({ url: `/pages/detain/detail?id=${hits[0].id}` })
       return
     }
-    if (hit.kind === 'not-in-yard') {
-      uni.showToast({ title: '该车辆已出库或已清理', icon: 'none' })
+    if (hits.length > 1) {
+      uni.showToast({ title: '匹配到多条，请在列表里继续搜', icon: 'none' })
       return
     }
     uni.showToast({ title: '未找到扣留记录', icon: 'none' })
   } catch (_) {}
+}
+
+function sameCode(value, text) {
+  return normalizeHangtagText(value) === text
 }
 
 function onFind(e) {
