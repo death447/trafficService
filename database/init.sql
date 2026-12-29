@@ -387,12 +387,12 @@ CREATE TABLE `detained_vehicle` (
   KEY `idx_parking_lot_id` (`parking_lot_id`),
   KEY `idx_parking_area_id` (`parking_area_id`),
   KEY `idx_dispatch_order_id` (`dispatch_order_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='扣留车辆';
+) ENGINE=InnoDB AUTO_INCREMENT=100000 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='扣留车辆';
 
 CREATE TABLE `detain_media` (
   `id` BIGINT NOT NULL AUTO_INCREMENT,
   `detain_id` BIGINT NOT NULL,
-  `biz_type` VARCHAR(20) NOT NULL COMMENT 'SCENE/PARK/OUT',
+  `biz_type` VARCHAR(20) NOT NULL COMMENT 'SCENE/PARK/OUT/CLEAR',
   `file_path` VARCHAR(255) NOT NULL,
   `sort_order` INT NOT NULL DEFAULT 0,
   `uploaded_by` BIGINT DEFAULT NULL,

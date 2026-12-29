@@ -100,12 +100,29 @@ class DetainedVehicleServiceTest {
 
         RuntimeException ex = assertThrows(RuntimeException.class, () -> service.checkIn(req, 4L));
         assertTrue(ex.getMessage().contains("车辆类型")
-                || ex.getMessage().contains("车辆颜色")
                 || ex.getMessage().contains("扣押部门")
                 || ex.getMessage().contains("施救方式")
                 || ex.getMessage().contains("施救地点")
                 || ex.getMessage().contains("停放区域"));
         verify(detainedVehicleMapper, never()).insert(any());
+    }
+
+    @Test
+    void checkInAllowsMissingVehicleColor() {
+        DetainInRequest req = baseIn();
+        req.setVehicleColor(null);
+        when(detainedVehicleMapper.findByDetainNo("DV-BASE")).thenReturn(null);
+        when(detainedVehicleMapper.countInYardByPlateNo("粤B10001")).thenReturn(0);
+        when(detainedVehicleMapper.insert(any(DetainedVehicle.class))).thenAnswer(inv -> {
+            DetainedVehicle v = inv.getArgument(0);
+            v.setId(91L);
+            return 1;
+        });
+
+        DetainedVehicle created = service.checkIn(req, 4L);
+
+        assertEquals(91L, created.getId());
+        assertEquals(null, created.getVehicleColor());
     }
 
     @Test
@@ -188,7 +205,7 @@ class DetainedVehicleServiceTest {
     }
 
     @Test
-    void checkOutThenClearHappyPath() {
+    void checkOutFromYardDoesNotClear() {
         DetainedVehicle v = inYard(10L, "粤B1");
         when(detainedVehicleMapper.findById(10L)).thenReturn(v);
         when(detainMediaMapper.findByDetainId(10L)).thenReturn(List.of(outPhoto(10L)));
@@ -197,36 +214,61 @@ class DetainedVehicleServiceTest {
         assertEquals("OUT", v.getStatus());
         assertNotNull(v.getOutTime());
         assertEquals(3L, v.getOperatorOutId());
-
-        assertTrue(service.clear(10L));
-        assertEquals("CLEARED", v.getStatus());
-        assertNotNull(v.getClearedAt());
+        assertNull(v.getClearedAt());
     }
 
     @Test
-    void clearRejectsWhenVehicleStillInYard() {
+    void clearFromYardRequiresClearPhoto() {
         DetainedVehicle v = inYard(1L, "粤B1");
         when(detainedVehicleMapper.findById(1L)).thenReturn(v);
+        when(detainMediaMapper.findByDetainId(1L)).thenReturn(List.of(outPhoto(1L)));
 
         RuntimeException ex = assertThrows(RuntimeException.class, () -> service.clear(1L));
-        assertEquals("车辆出库后才可清理", ex.getMessage());
+        assertEquals("请上传清理照片", ex.getMessage());
         verify(detainedVehicleMapper, never()).update(any());
         assertEquals("IN_YARD", v.getStatus());
         assertNull(v.getClearedAt());
     }
 
     @Test
-    void clearFromOutSetsClearedTime() {
+    void clearFromYardSetsClearedTime() {
         DetainedVehicle v = inYard(1L, "粤B1");
-        v.setStatus("OUT");
-        v.setOutTime(LocalDateTime.of(2026, 12, 16, 14, 0));
         when(detainedVehicleMapper.findById(1L)).thenReturn(v);
+        when(detainMediaMapper.findByDetainId(1L)).thenReturn(List.of(clearPhoto(1L)));
         when(detainedVehicleMapper.update(any())).thenReturn(1);
         LocalDateTime clearedAt = LocalDateTime.of(2026, 12, 16, 15, 0);
         assertTrue(service.clear(1L, clearedAt));
         assertEquals("CLEARED", v.getStatus());
         assertEquals(clearedAt, v.getClearedAt());
-        assertEquals(LocalDateTime.of(2026, 12, 16, 14, 0), v.getOutTime());
+        assertNull(v.getOutTime());
+    }
+
+    @Test
+    void clearRejectsWhenVehicleAlreadyOut() {
+        DetainedVehicle v = inYard(1L, "粤B1");
+        v.setStatus("OUT");
+        v.setOutTime(LocalDateTime.of(2026, 12, 16, 14, 0));
+        when(detainedVehicleMapper.findById(1L)).thenReturn(v);
+
+        RuntimeException ex = assertThrows(RuntimeException.class, () -> service.clear(1L));
+        assertEquals("车辆出库后不能清理", ex.getMessage());
+        verify(detainedVehicleMapper, never()).update(any());
+        assertEquals("OUT", v.getStatus());
+        assertNull(v.getClearedAt());
+    }
+
+    @Test
+    void checkOutRejectsWhenVehicleAlreadyCleared() {
+        DetainedVehicle v = inYard(1L, "粤B1");
+        v.setStatus("CLEARED");
+        v.setClearedAt(LocalDateTime.of(2026, 12, 16, 15, 0));
+        when(detainedVehicleMapper.findById(1L)).thenReturn(v);
+
+        RuntimeException ex = assertThrows(RuntimeException.class, () -> service.checkOut(1L, 3L));
+        assertEquals("仅在库车辆可出库", ex.getMessage());
+        verify(detainedVehicleMapper, never()).update(any());
+        assertEquals("CLEARED", v.getStatus());
+        assertNull(v.getOutTime());
     }
 
     @Test
@@ -298,7 +340,6 @@ class DetainedVehicleServiceTest {
 
         RuntimeException ex = assertThrows(RuntimeException.class, () -> service.update(8L, req));
         assertTrue(ex.getMessage().contains("车辆类型")
-                || ex.getMessage().contains("车辆颜色")
                 || ex.getMessage().contains("扣押部门")
                 || ex.getMessage().contains("施救方式")
                 || ex.getMessage().contains("施救地点")
@@ -1057,20 +1098,22 @@ class DetainedVehicleServiceTest {
 
         try (Workbook wb = WorkbookFactory.create(new ByteArrayInputStream(bytes))) {
             assertEquals("扣留车辆", wb.getSheetName(0));
-            assertEquals("车牌号码", wb.getSheetAt(0).getRow(0).getCell(0).getStringCellValue());
-            assertEquals("扣押编码", wb.getSheetAt(0).getRow(0).getCell(3).getStringCellValue());
-            assertEquals("状态", wb.getSheetAt(0).getRow(0).getCell(22).getStringCellValue());
-            assertEquals("入库时间", wb.getSheetAt(0).getRow(0).getCell(24).getStringCellValue());
-            assertEquals("备注", wb.getSheetAt(0).getRow(0).getCell(25).getStringCellValue());
-            assertEquals("浙F12345", wb.getSheetAt(0).getRow(1).getCell(0).getStringCellValue());
-            assertEquals("凭证009", wb.getSheetAt(0).getRow(1).getCell(3).getStringCellValue());
-            assertEquals("二号停车场", wb.getSheetAt(0).getRow(1).getCell(4).getStringCellValue());
-            assertEquals("二大队", wb.getSheetAt(0).getRow(1).getCell(5).getStringCellValue());
-            assertEquals("无", wb.getSheetAt(0).getRow(1).getCell(10).getStringCellValue());
-            assertEquals("事故", wb.getSheetAt(0).getRow(1).getCell(14).getStringCellValue());
-            assertEquals("未出场", wb.getSheetAt(0).getRow(1).getCell(22).getStringCellValue());
-            assertEquals("2026-12-16 12:20:50", wb.getSheetAt(0).getRow(1).getCell(24).getStringCellValue());
-            assertEquals("JL#32551", wb.getSheetAt(0).getRow(1).getCell(25).getStringCellValue());
+            assertEquals("ID", wb.getSheetAt(0).getRow(0).getCell(0).getStringCellValue());
+            assertEquals("车牌号码", wb.getSheetAt(0).getRow(0).getCell(1).getStringCellValue());
+            assertEquals("扣押编码", wb.getSheetAt(0).getRow(0).getCell(4).getStringCellValue());
+            assertEquals("状态", wb.getSheetAt(0).getRow(0).getCell(23).getStringCellValue());
+            assertEquals("入库时间", wb.getSheetAt(0).getRow(0).getCell(25).getStringCellValue());
+            assertEquals("备注", wb.getSheetAt(0).getRow(0).getCell(26).getStringCellValue());
+            assertEquals("9", wb.getSheetAt(0).getRow(1).getCell(0).getStringCellValue());
+            assertEquals("浙F12345", wb.getSheetAt(0).getRow(1).getCell(1).getStringCellValue());
+            assertEquals("凭证009", wb.getSheetAt(0).getRow(1).getCell(4).getStringCellValue());
+            assertEquals("二号停车场", wb.getSheetAt(0).getRow(1).getCell(5).getStringCellValue());
+            assertEquals("二大队", wb.getSheetAt(0).getRow(1).getCell(6).getStringCellValue());
+            assertEquals("无", wb.getSheetAt(0).getRow(1).getCell(11).getStringCellValue());
+            assertEquals("事故", wb.getSheetAt(0).getRow(1).getCell(15).getStringCellValue());
+            assertEquals("未出场", wb.getSheetAt(0).getRow(1).getCell(23).getStringCellValue());
+            assertEquals("2026-12-16 12:20:50", wb.getSheetAt(0).getRow(1).getCell(25).getStringCellValue());
+            assertEquals("JL#32551", wb.getSheetAt(0).getRow(1).getCell(26).getStringCellValue());
         }
         verify(detainedVehicleMapper).selectFiltered(
                 eq("浙F12345"), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(),
@@ -1125,6 +1168,15 @@ class DetainedVehicleServiceTest {
         media.setDetainId(detainId);
         media.setBizType("OUT");
         media.setFilePath("detain/" + detainId + "/out.jpg");
+        return media;
+    }
+
+    private static DetainMedia clearPhoto(Long detainId) {
+        DetainMedia media = new DetainMedia();
+        media.setId(2L);
+        media.setDetainId(detainId);
+        media.setBizType("CLEAR");
+        media.setFilePath("detain/" + detainId + "/clear.jpg");
         return media;
     }
 

@@ -51,7 +51,7 @@ import java.util.Set;
 @Service
 public class DetainedVehicleService {
 
-    private static final Set<String> MEDIA_BIZ_TYPES = Set.of("SCENE", "PARK", "OUT");
+    private static final Set<String> MEDIA_BIZ_TYPES = Set.of("SCENE", "PARK", "OUT", "CLEAR");
     private static final Set<String> RESCUE_REASONS = Set.of("ACCIDENT", "ILLEGAL", "RESCUE");
     private static final Set<String> PLACEHOLDER_PLATES = Set.of("无", "无牌", "无牌照");
 
@@ -97,7 +97,7 @@ public class DetainedVehicleService {
     private static final List<String> REPORT_DEPTS = List.of("一大队", "二大队", "八大队", "四大队", "七大队");
     private static final DateTimeFormatter EXPORT_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     private static final String[] EXPORT_HEADERS = {
-            "车牌号码", "厂牌型号", "入场编号", "扣押编码", "停放场地", "停放区域",
+            "ID", "车牌号码", "厂牌型号", "入场编号", "扣押编码", "停放场地", "停放区域",
             "车辆类型", "车辆颜色", "行驶里程", "重要装备", "有无钥匙", "钥匙编号",
             "扣押部门", "施救人员", "施救原因", "施救方式", "施救时间", "施救地点",
             "车位编号", "出场时间", "清理时间", "经办人", "状态", "原区域", "入库时间", "备注"
@@ -491,7 +491,7 @@ public class DetainedVehicleService {
         if (req.getParkingLotId() == null) {
             throw new RuntimeException("停车场不能为空");
         }
-        requireCheckInFields(req.getVehicleType(), req.getVehicleColor(), req.getDetainDept(),
+        requireCheckInFields(req.getVehicleType(), req.getDetainDept(),
                 req.getRescueMethod(), req.getRescueAddress(), req.getParkingAreaId());
         parkingLotService.requireEnabled(req.getParkingLotId());
         if (detainedVehicleMapper.findByDetainNo(detainNo) != null) {
@@ -545,7 +545,7 @@ public class DetainedVehicleService {
         if (req.getParkingLotId() == null) {
             throw new RuntimeException("停车场不能为空");
         }
-        requireCheckInFields(req.getVehicleType(), req.getVehicleColor(), req.getDetainDept(),
+        requireCheckInFields(req.getVehicleType(), req.getDetainDept(),
                 req.getRescueMethod(), req.getRescueAddress(), req.getParkingAreaId());
         if (!req.getParkingLotId().equals(existing.getParkingLotId())) {
             parkingLotService.requireEnabled(req.getParkingLotId());
@@ -606,9 +606,13 @@ public class DetainedVehicleService {
     @Transactional
     public boolean clear(Long id, LocalDateTime clearedAt) {
         DetainedVehicle existing = requireExisting(id);
-        if (!"OUT".equals(existing.getStatus())) {
-            throw new RuntimeException("车辆出库后才可清理");
+        if ("OUT".equals(existing.getStatus())) {
+            throw new RuntimeException("车辆出库后不能清理");
         }
+        if (!"IN_YARD".equals(existing.getStatus())) {
+            throw new RuntimeException("仅在库车辆可清理");
+        }
+        requireClearPhoto(id);
         existing.setStatus("CLEARED");
         existing.setClearedAt(clearedAt != null ? clearedAt : LocalDateTime.now());
         return detainedVehicleMapper.update(existing) > 0;
@@ -640,10 +644,18 @@ public class DetainedVehicleService {
     }
 
     private void requireOutPhoto(Long detainId) {
+        requirePhoto(detainId, "OUT", "请上传出场照片");
+    }
+
+    private void requireClearPhoto(Long detainId) {
+        requirePhoto(detainId, "CLEAR", "请上传清理照片");
+    }
+
+    private void requirePhoto(Long detainId, String bizType, String message) {
         List<DetainMedia> medias = detainMediaMapper.findByDetainId(detainId);
-        boolean hasOutPhoto = medias != null && medias.stream().anyMatch(media -> "OUT".equals(media.getBizType()));
-        if (!hasOutPhoto) {
-            throw new RuntimeException("请上传出场照片");
+        boolean hasPhoto = medias != null && medias.stream().anyMatch(media -> bizType.equals(media.getBizType()));
+        if (!hasPhoto) {
+            throw new RuntimeException(message);
         }
     }
 
@@ -651,7 +663,7 @@ public class DetainedVehicleService {
     public DetainMedia addMedia(Long detainId, String bizType, MultipartFile file, Long userId) {
         requireExisting(detainId);
         if (bizType == null || !MEDIA_BIZ_TYPES.contains(bizType)) {
-            throw new RuntimeException("媒体类型无效，仅支持 SCENE/PARK/OUT");
+            throw new RuntimeException("媒体类型无效，仅支持 SCENE/PARK/OUT/CLEAR");
         }
         if (file == null || file.isEmpty()) {
             throw new RuntimeException("请上传文件");
@@ -787,10 +799,9 @@ public class DetainedVehicleService {
         return detainNo.trim();
     }
 
-    private void requireCheckInFields(String vehicleType, String vehicleColor, String detainDept,
+    private void requireCheckInFields(String vehicleType, String detainDept,
                                       String rescueMethod, String rescueAddress, Long parkingAreaId) {
         requireText(vehicleType, "车辆类型不能为空");
-        requireText(vehicleColor, "车辆颜色不能为空");
         requireText(detainDept, "扣押部门不能为空");
         requireText(rescueMethod, "施救方式不能为空");
         requireText(rescueAddress, "施救地点不能为空");
@@ -941,6 +952,7 @@ public class DetainedVehicleService {
         String area = firstText(v.getParkingAreaName(), v.getSourceArea());
         String clerk = firstText(v.getOperatorOutName(), v.getOperatorInName());
         return new String[] {
+                v.getId() == null ? "" : String.valueOf(v.getId()),
                 text(v.getPlateNo()),
                 text(v.getBrandModel()),
                 text(v.getEntryNo()),

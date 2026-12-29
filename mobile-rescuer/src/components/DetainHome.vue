@@ -29,6 +29,9 @@ const modules = computed(() => {
   if (has('detain:out')) {
     items.push({ title: '车辆出场', desc: '办理出库', url: '/pages/detain/query?mode=exit' })
   }
+  if (has('detain:clear')) {
+    items.push({ title: '车辆清理', desc: '办理清理', url: '/pages/detain/query?mode=clear' })
+  }
   if (has('detain:query')) {
     items.push({ title: '车辆查询', desc: '按编号或车牌查找', url: '/pages/detain/query?mode=query' })
     items.push({ title: '车辆统计', desc: '车型与扣押部门', url: '/pages/detain/stats' })

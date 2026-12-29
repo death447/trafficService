@@ -107,10 +107,6 @@
           <view v-else-if="!isEdit" class="hint">请先在任务详情认领事故车</view>
         </view>
         <view class="field">
-          <view class="field-label">厂牌型号</view>
-          <BrandPicker v-model="form.brandModel" :brands="brands" placeholder="请选择或填写厂牌型号" />
-        </view>
-        <view class="field">
           <view class="field-label">车辆类型 *</view>
           <picker mode="selector" :range="typeNames" @change="onTypePick">
             <view class="field-input picker-value" :class="{ placeholder: !form.vehicleType }">
@@ -119,7 +115,7 @@
           </picker>
         </view>
         <view class="field">
-          <view class="field-label">车辆颜色 *</view>
+          <view class="field-label">车辆颜色</view>
           <picker mode="selector" :range="colorNames" @change="onColorPick">
             <view class="field-input picker-value" :class="{ placeholder: !form.vehicleColor }">
               {{ form.vehicleColor || '请选择车辆颜色' }}
@@ -127,15 +123,14 @@
           </picker>
         </view>
         <view class="field">
-          <view class="field-label">行驶里程</view>
-          <input class="field-input" v-model="form.mileage" placeholder="请填写行驶里程，单位公里" />
+          <view class="field-label">车辆保护 *</view>
+          <view class="radios">
+            <view class="radio" :class="{ on: form.importantEquipment === '是' }" @click="form.importantEquipment = '是'">是</view>
+            <view class="radio" :class="{ on: form.importantEquipment === '否' }" @click="form.importantEquipment = '否'">否</view>
+          </view>
         </view>
         <view class="field">
-          <view class="field-label">重要装备</view>
-          <input class="field-input" v-model="form.importantEquipment" placeholder="无" />
-        </view>
-        <view class="field">
-          <view class="field-label">有无钥匙</view>
+          <view class="field-label">有无钥匙 *</view>
           <view class="radios">
             <view class="radio" :class="{ on: form.hasKey === 'YES' }" @click="form.hasKey = 'YES'">有</view>
             <view class="radio" :class="{ on: form.hasKey === 'NO' }" @click="form.hasKey = 'NO'">无</view>
@@ -221,13 +216,6 @@
       </view>
 
       <view v-show="step === 3" class="card">
-        <view class="field">
-          <view class="field-label">入场编号</view>
-          <view class="field-input picker-value" :class="{ placeholder: !entryNo }">
-            {{ entryNo || '提交后生成' }}
-          </view>
-          <view class="hint">年月日时 + 随机数，提交时以入库结果为准</view>
-        </view>
         <view class="field">
           <view class="field-label">停放场地 *</view>
           <picker
@@ -336,7 +324,6 @@ import { getMe } from '../../api/auth'
 import { mediaUrl } from '../../utils/request'
 import { requirePageAccess } from '../../utils/guard.js'
 import { chooseImage } from '../../utils/chooseImage.js'
-import BrandPicker from '../../components/BrandPicker.vue'
 import { getCurrentFix } from '../../utils/locateCurrent.js'
 import { missingCheckinField } from '../../utils/checkinRequired.js'
 
@@ -347,7 +334,6 @@ const reasons = [
 ]
 const typeNames = ref([])
 const colorNames = ref([])
-const brands = ref([])
 
 const id = ref(null)
 const detainId = ref(null)
@@ -375,7 +361,7 @@ const form = reactive({
   vehicleType: '',
   vehicleColor: '',
   mileage: '',
-  importantEquipment: '无',
+  importantEquipment: '',
   hasKey: '',
   keyNo: '',
   sourceArea: '',
@@ -538,7 +524,7 @@ async function loadEditDetain() {
     form.brandModel = d.brandModel || ''
     form.vehicleColor = d.vehicleColor || ''
     form.mileage = d.mileage || ''
-    form.importantEquipment = d.importantEquipment || '无'
+    form.importantEquipment = d.importantEquipment || ''
     form.hasKey = d.hasKey || ''
     form.keyNo = d.keyNo || ''
     form.sourceArea = d.sourceArea || ''
@@ -656,13 +642,11 @@ async function loadDicts() {
     rescueMethods.value = (legacy.methods || []).map((name) => ({ name }))
     typeNames.value = legacy.types || []
     colorNames.value = legacy.colors || []
-    brands.value = legacy.brands || []
   } catch (_) {
     detainDepts.value = []
     rescueMethods.value = []
     typeNames.value = []
     colorNames.value = []
-    brands.value = []
   }
 }
 
@@ -785,8 +769,14 @@ function onPrimary() {
       uni.showToast({ title: '请选择车辆类型', icon: 'none' })
       return
     }
-    if (!String(form.vehicleColor || '').trim()) {
-      uni.showToast({ title: '请选择车辆颜色', icon: 'none' })
+    const protection = String(form.importantEquipment || '').trim()
+    if (protection !== '是' && protection !== '否') {
+      uni.showToast({ title: '请选择车辆保护', icon: 'none' })
+      return
+    }
+    const hasKey = String(form.hasKey || '').trim()
+    if (hasKey !== 'YES' && hasKey !== 'NO') {
+      uni.showToast({ title: '请选择有无钥匙', icon: 'none' })
       return
     }
     step.value = 2
@@ -919,7 +909,7 @@ function resetFormFor(vehicle) {
   form.brandModel = ''
   form.vehicleColor = ''
   form.mileage = ''
-  form.importantEquipment = '无'
+  form.importantEquipment = ''
   form.hasKey = ''
   form.keyNo = ''
   form.stallNo = ''

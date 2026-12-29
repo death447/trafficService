@@ -7,6 +7,20 @@
         <p class="counts">未出场 {{ counts.IN_YARD }} · 已出场 {{ counts.OUT }} · 已清理 {{ counts.CLEARED }}</p>
       </div>
       <div class="header-actions">
+        <div class="column-picker">
+          <button type="button" class="secondary" @click="columnPickerOpen = !columnPickerOpen">列设置</button>
+          <div v-if="columnPickerOpen" class="column-panel">
+            <label v-for="column in DETAIN_LIST_COLUMNS" :key="column.key" class="column-option">
+              <input
+                type="checkbox"
+                :checked="visibleColumns.includes(column.key)"
+                @change="toggleColumn(column.key)"
+              />
+              {{ column.label }}
+            </label>
+            <button type="button" class="secondary" @click="resetColumns">恢复默认</button>
+          </div>
+        </div>
         <button type="button" class="secondary" :disabled="exporting" @click="onExport">
           {{ exporting ? '导出中…' : '导出 Excel' }}
         </button>
@@ -90,57 +104,59 @@
       <table class="data-table yard-table">
         <thead>
           <tr>
-            <th>车牌号码</th>
-            <th>厂牌型号</th>
-            <th>入场编号</th>
-            <th>扣押编码</th>
-            <th>停放场地</th>
-            <th>停放区域</th>
-            <th>车辆类型</th>
-            <th>车辆颜色</th>
-            <th>行驶里程</th>
-            <th>重要装备</th>
-            <th>有无钥匙</th>
-            <th>钥匙编号</th>
-            <th>扣押部门</th>
-            <th>施救人员</th>
-            <th>施救原因</th>
-            <th>施救方式</th>
-            <th>施救时间</th>
-            <th>施救地点</th>
-            <th>车位编号</th>
-            <th>出场时间</th>
-            <th>清理时间</th>
-            <th>经办人</th>
-            <th>状态</th>
+            <th v-if="showColumn('id')">ID</th>
+            <th v-if="showColumn('plateNo')">车牌号码</th>
+            <th v-if="showColumn('rescueTime')">施救时间</th>
+            <th v-if="showColumn('brandModel')">厂牌型号</th>
+            <th v-if="showColumn('entryNo')">入场编号</th>
+            <th v-if="showColumn('detainNo')">扣押编码</th>
+            <th v-if="showColumn('parkingLotName')">停放场地</th>
+            <th v-if="showColumn('yardArea')">停放区域</th>
+            <th v-if="showColumn('vehicleType')">车辆类型</th>
+            <th v-if="showColumn('vehicleColor')">车辆颜色</th>
+            <th v-if="showColumn('mileage')">行驶里程</th>
+            <th v-if="showColumn('importantEquipment')">车辆保护</th>
+            <th v-if="showColumn('hasKey')">有无钥匙</th>
+            <th v-if="showColumn('keyNo')">钥匙编号</th>
+            <th v-if="showColumn('detainDept')">扣押部门</th>
+            <th v-if="showColumn('rescuerName')">施救人员</th>
+            <th v-if="showColumn('rescueReason')">施救原因</th>
+            <th v-if="showColumn('rescueMethod')">施救方式</th>
+            <th v-if="showColumn('rescueAddress')">施救地点</th>
+            <th v-if="showColumn('stallNo')">车位编号</th>
+            <th v-if="showColumn('outTime')">出场时间</th>
+            <th v-if="showColumn('clearedAt')">清理时间</th>
+            <th v-if="showColumn('clerkName')">经办人</th>
+            <th v-if="showColumn('status')">状态</th>
             <th class="actions-cell">操作</th>
           </tr>
         </thead>
         <tbody>
           <tr v-for="row in vehicles" :key="row.id">
-            <td class="plate-cell">{{ row.plateNo || '—' }}</td>
-            <td>{{ row.brandModel || '—' }}</td>
-            <td>{{ row.entryNo || '—' }}</td>
-            <td>{{ row.detainNo || '—' }}</td>
-            <td>{{ row.parkingLotName || '—' }}</td>
-            <td>{{ yardArea(row) }}</td>
-            <td>{{ row.vehicleType || '—' }}</td>
-            <td>{{ row.vehicleColor || '—' }}</td>
-            <td>{{ row.mileage || '—' }}</td>
-            <td>{{ row.importantEquipment || '—' }}</td>
-            <td>{{ keyLabel(row.hasKey) }}</td>
-            <td>{{ row.keyNo || '—' }}</td>
-            <td>{{ row.detainDept || '—' }}</td>
-            <td>{{ row.rescuerName || '—' }}</td>
-            <td>{{ reasonLabel(row.rescueReason) }}</td>
-            <td>{{ row.rescueMethod || '—' }}</td>
-            <td>{{ formatTime(row.rescueTime) }}</td>
-            <td>{{ row.rescueAddress || '—' }}</td>
-            <td>{{ row.stallNo || '—' }}</td>
-            <td>{{ formatTime(row.outTime) }}</td>
-            <td>{{ formatTime(row.clearedAt) }}</td>
-            <td>{{ clerkName(row) }}</td>
-            <td>
+            <td v-if="showColumn('id')">{{ row.id }}</td>
+            <td v-if="showColumn('plateNo')" class="plate-cell">{{ row.plateNo || '—' }}</td>
+            <td v-if="showColumn('rescueTime')">{{ formatTime(row.rescueTime) }}</td>
+            <td v-if="showColumn('brandModel')">{{ row.brandModel || '—' }}</td>
+            <td v-if="showColumn('entryNo')">{{ row.entryNo || '—' }}</td>
+            <td v-if="showColumn('detainNo')">{{ row.detainNo || '—' }}</td>
+            <td v-if="showColumn('parkingLotName')">{{ row.parkingLotName || '—' }}</td>
+            <td v-if="showColumn('yardArea')">{{ yardArea(row) }}</td>
+            <td v-if="showColumn('vehicleType')">{{ row.vehicleType || '—' }}</td>
+            <td v-if="showColumn('vehicleColor')">{{ row.vehicleColor || '—' }}</td>
+            <td v-if="showColumn('mileage')">{{ row.mileage || '—' }}</td>
+            <td v-if="showColumn('importantEquipment')">{{ row.importantEquipment || '—' }}</td>
+            <td v-if="showColumn('hasKey')">{{ keyLabel(row.hasKey) }}</td>
+            <td v-if="showColumn('keyNo')">{{ row.keyNo || '—' }}</td>
+            <td v-if="showColumn('detainDept')">{{ row.detainDept || '—' }}</td>
+            <td v-if="showColumn('rescuerName')">{{ row.rescuerName || '—' }}</td>
+            <td v-if="showColumn('rescueReason')">{{ reasonLabel(row.rescueReason) }}</td>
+            <td v-if="showColumn('rescueMethod')">{{ row.rescueMethod || '—' }}</td>
+            <td v-if="showColumn('rescueAddress')">{{ row.rescueAddress || '—' }}</td>
+            <td v-if="showColumn('stallNo')">{{ row.stallNo || '—' }}</td>
+            <td v-if="showColumn('outTime')">{{ formatTime(row.outTime) }}</td>
+            <td v-if="showColumn('clearedAt')">{{ formatTime(row.clearedAt) }}</td>
+            <td v-if="showColumn('clerkName')">{{ clerkName(row) }}</td>
+            <td v-if="showColumn('status')">
               <span :class="['badge', statusBadgeClass(row.status)]">
                 {{ statusLabel(row.status) }}
               </span>
@@ -166,7 +182,7 @@
                 出库
               </button>
               <button
-                v-if="row.status === 'OUT'"
+                v-if="row.status === 'IN_YARD'"
                 v-auth="'detain:clear'"
                 type="button"
                 class="secondary"
@@ -195,7 +211,7 @@
             </td>
           </tr>
           <tr v-if="!vehicles.length">
-            <td colspan="25" class="empty-cell">暂无扣留车辆</td>
+            <td :colspan="visibleColumns.length + 1" class="empty-cell">暂无扣留车辆</td>
           </tr>
         </tbody>
       </table>
@@ -212,22 +228,14 @@
     <div v-if="formVisible" class="modal" @click.self="closeForm">
       <form class="modal-card detain-form" @submit.prevent="onSubmit">
         <h2>{{ editingId ? '编辑扣留车辆' : '入库登记' }}</h2>
-        <p class="form-hint">车牌留空按无牌保存。</p>
         <p class="form-section">车辆信息</p>
         <label>
           <span>扣押编码（强凭编码） <span class="req">*</span></span>
           <input v-model.trim="form.detainNo" :disabled="!!editingId" required placeholder="请填写强制扣押凭证编码" />
         </label>
         <label>
-          车牌号码
-          <input v-model.trim="form.plateNo" placeholder="请填写车牌号码(无牌留空)" />
-        </label>
-        <label>
-          厂牌型号
-          <input v-model.trim="form.brandModel" list="vehicle-brands" placeholder="请选择或填写厂牌型号" />
-          <datalist id="vehicle-brands">
-            <option v-for="item in brandOptions" :key="item.name" :value="item.name" />
-          </datalist>
+          <span>车牌号码 <span class="req">*</span></span>
+          <input v-model.trim="form.plateNo" required placeholder="请填写车牌号码" />
         </label>
         <label>
           <span>车辆类型 <span class="req">*</span></span>
@@ -237,27 +245,34 @@
           </select>
         </label>
         <label>
-          <span>车辆颜色 <span class="req">*</span></span>
-          <select v-model="form.vehicleColor" required>
+          车辆颜色
+          <select v-model="form.vehicleColor">
             <option value="">请选择车辆颜色</option>
             <option v-for="name in formVehicleColorOptions" :key="name" :value="name">{{ name }}</option>
           </select>
         </label>
         <label>
-          行驶里程
-          <input v-model.trim="form.mileage" placeholder="请填写行驶里程，单位公里" />
+          <span>车辆保护 <span class="req">*</span></span>
+          <select v-model="form.importantEquipment" required>
+            <option value="">请选择车辆保护</option>
+            <option value="是">是</option>
+            <option value="否">否</option>
+            <option
+              v-if="form.importantEquipment && form.importantEquipment !== '是' && form.importantEquipment !== '否'"
+              :value="form.importantEquipment"
+            >{{ form.importantEquipment }}</option>
+          </select>
         </label>
         <label>
-          重要装备
-          <input v-model.trim="form.importantEquipment" placeholder="无" />
-        </label>
-        <label>
-          有无钥匙
-          <select v-model="form.hasKey">
-            <option value="">未填</option>
+          <span>有无钥匙 <span class="req">*</span></span>
+          <select v-model="form.hasKey" required>
+            <option value="">请选择有无钥匙</option>
             <option value="YES">有</option>
             <option value="NO">无</option>
-            <option v-if="form.hasKey && form.hasKey !== 'YES' && form.hasKey !== 'NO'" :value="form.hasKey">{{ form.hasKey }}</option>
+            <option
+              v-if="form.hasKey && form.hasKey !== 'YES' && form.hasKey !== 'NO' && form.hasKey !== '有' && form.hasKey !== '无'"
+              :value="form.hasKey"
+            >{{ form.hasKey }}</option>
           </select>
         </label>
         <label>
@@ -325,10 +340,6 @@
           </label>
         </div>
         <p class="form-section">停放信息</p>
-        <label>
-          入场编号
-          <input :value="form.entryNo || (editingId ? '' : '生成中…')" disabled />
-        </label>
         <label>
           <span>停放场地 <span class="req">*</span></span>
           <select v-model="form.parkingLotId" required @change="onFormLotChange">
@@ -402,7 +413,7 @@
           <div><dt>车辆类型</dt><dd>{{ viewRow.vehicleType || '—' }}</dd></div>
           <div><dt>颜色</dt><dd>{{ viewRow.vehicleColor || '—' }}</dd></div>
           <div><dt>行驶里程</dt><dd>{{ viewRow.mileage || '—' }}</dd></div>
-          <div><dt>重要装备</dt><dd>{{ viewRow.importantEquipment || '—' }}</dd></div>
+          <div><dt>车辆保护</dt><dd>{{ viewRow.importantEquipment || '—' }}</dd></div>
           <div><dt>有无钥匙</dt><dd>{{ keyLabel(viewRow.hasKey) }}</dd></div>
           <div><dt>钥匙编号</dt><dd>{{ viewRow.keyNo || '—' }}</dd></div>
           <div><dt>停车场</dt><dd>{{ viewRow.parkingLotName || '—' }}</dd></div>
@@ -455,12 +466,23 @@
               @click="previewSrc = mediaUrl(m.filePath)"
             />
           </div>
+          <p>清理照片</p>
+          <div class="media-grid">
+            <img
+              v-for="m in mediaOf('CLEAR')"
+              :key="m.id"
+              :src="mediaUrl(m.filePath)"
+              alt="清理照片"
+              @click="previewSrc = mediaUrl(m.filePath)"
+            />
+          </div>
           <label class="upload-line">
             补传照片
             <select v-model="uploadBizType">
               <option value="SCENE">现场</option>
               <option value="PARK">入库</option>
               <option value="OUT">出场</option>
+              <option value="CLEAR">清理</option>
             </select>
             <input type="file" accept="image/*" @change="onUploadPhoto" />
           </label>
@@ -498,10 +520,14 @@
     <div v-if="clearRow" class="modal" @click.self="clearRow = null">
       <form class="modal-card" @submit.prevent="submitClear">
         <h2>清理</h2>
-        <p>清理「{{ clearRow.plateNo }}」。车辆出库后才可清理，清理后不可再编辑。</p>
+        <p>清理「{{ clearRow.plateNo }}」。入库后可直接清理，清理后不可再编辑，也不能再出库。</p>
         <label>
           清理时间
           <input v-model="clearTime" type="datetime-local" required />
+        </label>
+        <label>
+          <span>清理照片 <span class="req">*</span></span>
+          <input type="file" accept="image/*" required @change="onClearFile" />
         </label>
         <p v-if="actionError" class="error">{{ actionError }}</p>
         <div class="modal-actions">
@@ -531,7 +557,17 @@ import { getMeApi } from '../../api/auth'
 import { listParkings, listParkingAreas } from '../../api/parking'
 import { listLegacyDetainOptions } from '../../api/dict'
 import PaginationBar from '../../components/PaginationBar.vue'
+import { missingCheckinField } from '../../utils/checkinRequired'
+import { useUserStore } from '../../stores/user'
+import {
+  DETAIN_LIST_COLUMNS,
+  readVisibleColumns,
+  writeVisibleColumns
+} from '../../utils/detainListColumns'
 
+const userStore = useUserStore()
+const columnPickerOpen = ref(false)
+const visibleColumns = ref(readVisibleColumns(userStore.username))
 const vehicles = ref([])
 const pagination = reactive({ page: 1, size: 10, total: 0 })
 const parkingLots = ref([])
@@ -586,7 +622,6 @@ const enabledDetainDepts = ref([])
 const enabledRescueMethods = ref([])
 const enabledVehicleTypes = ref([])
 const enabledVehicleColors = ref([])
-const brandOptions = ref([])
 const viewRow = ref(null)
 const viewMedias = ref([])
 const previewSrc = ref('')
@@ -594,6 +629,7 @@ const uploadBizType = ref('OUT')
 const outRow = ref(null)
 const outTime = ref('')
 const outFile = ref(null)
+const clearFile = ref(null)
 const clearRow = ref(null)
 const clearTime = ref('')
 const acting = ref(false)
@@ -686,6 +722,28 @@ function toApiTime(value) {
   return value.length === 16 ? `${value}:00` : value
 }
 
+function showColumn(key) {
+  return visibleColumns.value.includes(key)
+}
+
+function persistColumns(keys) {
+  visibleColumns.value = writeVisibleColumns(userStore.username, keys)
+}
+
+function toggleColumn(key) {
+  const current = visibleColumns.value
+  if (current.includes(key)) {
+    if (current.length === 1) return
+    persistColumns(current.filter((item) => item !== key))
+    return
+  }
+  persistColumns([...current, key])
+}
+
+function resetColumns() {
+  persistColumns(DETAIN_LIST_COLUMNS.map((column) => column.key))
+}
+
 function keyLabel(value) {
   if (value === 'YES') return '有'
   if (value === 'NO') return '无'
@@ -748,7 +806,7 @@ function resetForm() {
   form.vehicleType = ''
   form.vehicleColor = ''
   form.mileage = ''
-  form.importantEquipment = '无'
+  form.importantEquipment = ''
   form.hasKey = ''
   form.keyNo = ''
   form.parkingLotId = ''
@@ -859,7 +917,6 @@ async function loadDictOptions() {
     enabledRescueMethods.value = asDictRows(legacy.methods)
     enabledVehicleTypes.value = asDictRows(legacy.types)
     enabledVehicleColors.value = asDictRows(legacy.colors)
-    brandOptions.value = legacy.brands || []
   } catch {
     enabledDetainDepts.value = []
     enabledRescueMethods.value = []
@@ -963,7 +1020,7 @@ function openEdit(row) {
   form.vehicleColor = row.vehicleColor || ''
   form.mileage = row.mileage || ''
   form.importantEquipment = row.importantEquipment || ''
-  form.hasKey = row.hasKey || ''
+  form.hasKey = row.hasKey === '有' ? 'YES' : row.hasKey === '无' ? 'NO' : (row.hasKey || '')
   form.keyNo = row.keyNo || ''
   form.parkingLotId = row.parkingLotId != null ? String(row.parkingLotId) : ''
   form.stallNo = row.stallNo || ''
@@ -986,7 +1043,7 @@ function openEdit(row) {
 
 function payload() {
   const data = {
-    plateNo: form.plateNo || '无',
+    plateNo: form.plateNo,
     vehicleType: form.vehicleType || null,
     brandModel: form.brandModel || null,
     vehicleColor: form.vehicleColor || null,
@@ -1018,15 +1075,7 @@ function payload() {
 }
 
 function missingRequiredField() {
-  if (!form.detainNo) return '请填写扣押编码'
-  if (!form.vehicleType) return '请选择车辆类型'
-  if (!form.vehicleColor) return '请选择车辆颜色'
-  if (!form.detainDept) return '请选择扣押部门'
-  if (!form.rescueMethod) return '请选择施救方式'
-  if (!form.rescueAddress) return '请填写施救地点'
-  if (!form.parkingLotId) return '请选择停放场地'
-  if (!form.parkingAreaId) return '请选择停放区域'
-  return ''
+  return missingCheckinField(form)
 }
 
 async function onSubmit() {
@@ -1134,24 +1183,34 @@ async function submitOut() {
 }
 
 function openClear(row) {
-  if (!row || row.status !== 'OUT') {
-    error.value = '车辆出库后才可清理'
+  if (!row || row.status !== 'IN_YARD') {
+    error.value = row && row.status === 'OUT' ? '车辆出库后不能清理' : '仅在库车辆可清理'
     return
   }
   clearRow.value = row
   clearTime.value = nowLocal()
+  clearFile.value = null
   actionError.value = ''
+}
+
+function onClearFile(event) {
+  clearFile.value = event.target.files && event.target.files[0]
 }
 
 async function submitClear() {
   if (!clearRow.value || acting.value) return
-  if (clearRow.value.status !== 'OUT') {
-    actionError.value = '车辆出库后才可清理'
+  if (clearRow.value.status !== 'IN_YARD') {
+    actionError.value = clearRow.value.status === 'OUT' ? '车辆出库后不能清理' : '仅在库车辆可清理'
+    return
+  }
+  if (!clearFile.value) {
+    actionError.value = '请上传清理照片'
     return
   }
   acting.value = true
   actionError.value = ''
   try {
+    await uploadDetainMedia(clearRow.value.id, clearFile.value, 'CLEAR')
     await clearDetain(clearRow.value.id, { clearedAt: toApiTime(clearTime.value) })
     clearRow.value = null
     await loadList()
@@ -1185,6 +1244,40 @@ onMounted(async () => {
   display: flex;
   gap: 0.5rem;
   flex-shrink: 0;
+  align-items: flex-start;
+}
+
+.column-picker {
+  position: relative;
+}
+
+.column-panel {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 0.4rem);
+  z-index: 5;
+  width: 220px;
+  max-height: 360px;
+  overflow: auto;
+  padding: 0.7rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: #fff;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.16);
+}
+
+.column-option {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin-bottom: 0.35rem;
+  font-size: 0.8125rem;
+  color: var(--text);
+}
+
+.column-panel .secondary {
+  width: 100%;
+  margin-top: 0.35rem;
 }
 
 .filters {
@@ -1353,7 +1446,7 @@ onMounted(async () => {
 }
 
 .yard-table {
-  min-width: 2400px;
+  min-width: 100%;
 }
 
 .yard-table th,

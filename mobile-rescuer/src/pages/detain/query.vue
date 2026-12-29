@@ -15,8 +15,9 @@ const ready = ref(false)
 const listRef = ref(null)
 
 onLoad((query) => {
-  mode.value = query.mode === 'exit' ? 'exit' : 'query'
-  uni.setNavigationBarTitle({ title: mode.value === 'exit' ? '车辆出场' : '车辆查询' })
+  mode.value = query.mode === 'exit' || query.mode === 'clear' ? query.mode : 'query'
+  const titles = { exit: '车辆出场', clear: '车辆清理', query: '车辆查询' }
+  uni.setNavigationBarTitle({ title: titles[mode.value] })
   ready.value = true
   nextTick(() => listRef.value?.reload())
 })

@@ -15,7 +15,7 @@
       <view class="kv"><text class="k">车辆号码</text><text class="v">{{ record.plateNo || '无牌' }}</text></view>
       <view class="kv"><text class="k">厂牌型号</text><text class="v">{{ record.brandModel || '-' }}</text></view>
       <view class="kv"><text class="k">行驶里程</text><text class="v">{{ mileageText(record.mileage) }}</text></view>
-      <view class="kv"><text class="k">重要装备</text><text class="v">{{ record.importantEquipment || '无' }}</text></view>
+      <view class="kv"><text class="k">车辆保护</text><text class="v">{{ record.importantEquipment || '-' }}</text></view>
       <view class="kv"><text class="k">有无钥匙</text><text class="v">{{ keyText(record.hasKey) }}</text></view>
       <view class="kv"><text class="k">钥匙编号</text><text class="v">{{ record.keyNo || '-' }}</text></view>
     </view>
@@ -77,6 +77,18 @@
         />
       </view>
       <view v-else class="muted">暂无</view>
+      <view class="line" style="margin-top: 24rpx">清理照片</view>
+      <view class="media-grid" v-if="clearMedias.length">
+        <image
+          v-for="m in clearMedias"
+          :key="m.id"
+          class="thumb"
+          :src="mediaUrl(m.filePath)"
+          mode="aspectFill"
+          @click="preview(clearMedias, m.filePath)"
+        />
+      </view>
+      <view v-else class="muted">暂无</view>
     </view>
     <view v-if="canOut" class="card">
       <view class="section">车辆出场</view>
@@ -102,10 +114,28 @@
       {{ submitting ? '出库中…' : '出库' }}
     </view>
     <view v-if="canClear" class="card">
+      <view class="section">车辆清理</view>
       <view class="field-label">清理时间</view>
       <input class="field-input" type="datetime-local" v-model="clearTime" />
+      <view class="line">经办人：{{ operatorName || '当前账号' }}</view>
+      <view class="field-label">清理照片 *</view>
+      <view class="line">已选 {{ pendingClearPhotos.length }} 张</view>
+      <view class="media-grid" v-if="pendingClearPhotos.length">
+        <image
+          v-for="(path, index) in pendingClearPhotos"
+          :key="path + index"
+          class="thumb"
+          :src="path"
+          mode="aspectFill"
+          @click="previewPendingClear(index)"
+        />
+      </view>
+      <view class="btn-ghost" @click="addPendingClear">拍照或相册</view>
     </view>
-    <view v-if="canClear" class="btn-ghost" :class="{ 'btn-disabled': submitting }" @click="onClear">清理</view>
+    <view v-if="canClear" class="btn-danger" :class="{ 'btn-disabled': submitting }" @click="onClear">
+      {{ submitting ? '清理中…' : '清理' }}
+    </view>
+    <view v-if="clearBlocked" class="muted center-tip">车辆出库后不能清理</view>
     <view v-if="canDelete" class="btn-ghost" :class="{ 'btn-disabled': submitting }" @click="onDelete">删除误入库</view>
   </view>
   <view v-else-if="loading" class="page muted center">加载中…</view>
@@ -126,6 +156,7 @@ import { requirePageAccess } from '../../utils/guard.js'
 import { mediaUrl } from '../../utils/request'
 
 const id = ref(null)
+const actionMode = ref('')
 const record = ref(null)
 const medias = ref([])
 const submitting = ref(false)
@@ -134,16 +165,19 @@ const loadError = ref('')
 const notFound = ref(false)
 
 const perms = ref(getUserState().permissions || [])
-const canOut = computed(() => record.value?.status === 'IN_YARD' && perms.value.includes('detain:out'))
-const canClear = computed(() => record.value?.status === 'OUT' && perms.value.includes('detain:clear'))
-const canDelete = computed(() => record.value?.status === 'IN_YARD' && perms.value.includes('detain:delete'))
+const canOut = computed(() => actionMode.value !== 'clear' && record.value?.status === 'IN_YARD' && perms.value.includes('detain:out'))
+const canClear = computed(() => actionMode.value !== 'exit' && record.value?.status === 'IN_YARD' && perms.value.includes('detain:clear'))
+const clearBlocked = computed(() => actionMode.value === 'clear' && record.value?.status === 'OUT')
+const canDelete = computed(() => !actionMode.value && record.value?.status === 'IN_YARD' && perms.value.includes('detain:delete'))
 const sceneMedias = computed(() => medias.value.filter((m) => m.bizType === 'SCENE'))
 const parkMedias = computed(() => medias.value.filter((m) => m.bizType === 'PARK'))
 const outMedias = computed(() => medias.value.filter((m) => m.bizType === 'OUT'))
+const clearMedias = computed(() => medias.value.filter((m) => m.bizType === 'CLEAR'))
 const outTime = ref('')
 const clearTime = ref('')
 const operatorName = ref('')
 const pendingOutPhotos = ref([])
+const pendingClearPhotos = ref([])
 
 function nowLocal() {
   const d = new Date()
@@ -201,8 +235,15 @@ function previewPending(index) {
   uni.previewImage({ urls: pendingOutPhotos.value, current: pendingOutPhotos.value[index] })
 }
 
+function previewPendingClear(index) {
+  uni.previewImage({ urls: pendingClearPhotos.value, current: pendingClearPhotos.value[index] })
+}
+
 onLoad((q) => {
   id.value = q.id
+  actionMode.value = q.mode === 'exit' || q.mode === 'clear' ? q.mode : ''
+  if (actionMode.value === 'exit') uni.setNavigationBarTitle({ title: '车辆出场' })
+  if (actionMode.value === 'clear') uni.setNavigationBarTitle({ title: '车辆清理' })
 })
 
 onShow(() => {
@@ -290,20 +331,28 @@ function onOut() {
 
 function onClear() {
   if (submitting.value) return
-  if (record.value?.status !== 'OUT') {
-    uni.showToast({ title: '车辆出库后才可清理', icon: 'none' })
+  if (record.value?.status === 'OUT') {
+    uni.showToast({ title: '车辆出库后不能清理', icon: 'none' })
     return
   }
   if (!canClear.value) return
+  if (!pendingClearPhotos.value.length && !clearMedias.value.length) {
+    uni.showToast({ title: '请上传清理照片', icon: 'none' })
+    return
+  }
   uni.showModal({
     title: '确认清理？',
-    content: '清理后不能再编辑。车辆出库后才可清理。',
+    content: '清理后不能再编辑，也不能再出库。',
     success: async (r) => {
       if (!r.confirm) return
       submitting.value = true
       try {
+        for (const path of pendingClearPhotos.value) {
+          await uploadDetainMedia(id.value, path, 'CLEAR')
+        }
+        pendingClearPhotos.value = []
         await clearDetain(id.value, { clearedAt: toApiTime(clearTime.value) })
-        await load()
+        uni.navigateBack()
       } catch (_) {
         await load()
       } finally {
@@ -335,6 +384,13 @@ async function addPendingOut() {
   try {
     const paths = await chooseImage({ count: 3 })
     pendingOutPhotos.value = pendingOutPhotos.value.concat(paths || [])
+  } catch (_) {}
+}
+
+async function addPendingClear() {
+  try {
+    const paths = await chooseImage({ count: 3 })
+    pendingClearPhotos.value = pendingClearPhotos.value.concat(paths || [])
   } catch (_) {}
 }
 </script>
@@ -397,6 +453,10 @@ async function addPendingOut() {
 .center {
   text-align: center;
   padding: 80rpx 0;
+}
+.center-tip {
+  text-align: center;
+  padding: 24rpx 0;
 }
 .retry {
   margin-top: 24rpx;

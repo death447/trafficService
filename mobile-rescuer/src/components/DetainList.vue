@@ -1,6 +1,6 @@
 <template>
   <view>
-    <view v-if="mode !== 'exit'" class="stat-bar">
+    <view v-if="!yardOnly" class="stat-bar">
       <view class="stat" :class="{ on: statusIndex === 0 }" @click="pickStatus(0)">
         <view class="stat-num">{{ totalCount }}</view>
         <view class="stat-label">全部</view>
@@ -20,6 +20,7 @@
     </view>
 
     <view v-if="mode === 'exit'" class="muted hint">未出场车辆，点进详情办理出库</view>
+    <view v-else-if="mode === 'clear'" class="muted hint">未出场车辆，点进详情办理清理。出库后不能清理</view>
 
     <view class="card filters">
       <view class="search-bar">
@@ -65,12 +66,13 @@ const props = defineProps({
 })
 
 const PAGE_SIZE = 10
+const yardOnly = computed(() => props.mode === 'exit' || props.mode === 'clear')
 
 const keyword = ref('')
 const statusIndex = ref(0)
 
 watch(() => props.mode, (value) => {
-  if (value === 'exit') statusIndex.value = 1
+  if (value === 'exit' || value === 'clear') statusIndex.value = 1
 }, { immediate: true })
 const statusValues = ['', 'IN_YARD', 'OUT', 'CLEARED']
 const counts = ref({ IN_YARD: 0, OUT: 0, CLEARED: 0 })
@@ -137,7 +139,7 @@ async function load(append = false) {
 }
 
 function reload() {
-  if (props.mode === 'exit') statusIndex.value = 1
+  if (yardOnly.value) statusIndex.value = 1
   page.value = 1
   return load(false)
 }
@@ -157,12 +159,18 @@ function onQuery() {
   reload()
 }
 
+function detailQuery(id) {
+  const mode = yardOnly.value ? `&mode=${props.mode}` : ''
+  return `/pages/detain/detail?id=${id}${mode}`
+}
+
 function goScan() {
-  uni.navigateTo({ url: '/pages/detain/scan' })
+  const mode = yardOnly.value ? `?mode=${props.mode}` : ''
+  uni.navigateTo({ url: `/pages/detain/scan${mode}` })
 }
 
 function goDetail(id) {
-  uni.navigateTo({ url: `/pages/detain/detail?id=${id}` })
+  uni.navigateTo({ url: detailQuery(id) })
 }
 
 defineExpose({ reload, loadMore })

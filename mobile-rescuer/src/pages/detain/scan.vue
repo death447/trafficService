@@ -21,7 +21,7 @@
 
 <script setup>
 import { ref } from 'vue'
-import { onShow } from '@dcloudio/uni-app'
+import { onLoad, onShow } from '@dcloudio/uni-app'
 import { listDetains } from '../../api/detain'
 import { requirePageAccess } from '../../utils/guard.js'
 import { confirmInputValue, matchHangtag, normalizeHangtagText } from '../../utils/workspace.js'
@@ -29,6 +29,13 @@ import { scanQrCode } from '../../utils/scanCode'
 
 const payload = ref('')
 const scanning = ref(false)
+const mode = ref('')
+
+onLoad((query) => {
+  mode.value = query.mode === 'exit' || query.mode === 'clear' ? query.mode : ''
+  if (mode.value === 'exit') uni.setNavigationBarTitle({ title: '扫码出库' })
+  if (mode.value === 'clear') uni.setNavigationBarTitle({ title: '扫码清理' })
+})
 
 onShow(() => {
   if (!requirePageAccess('parking')) return
@@ -51,7 +58,8 @@ async function lookup(raw) {
     const exact = list.filter((row) => sameCode(row?.detainNo, text) || sameCode(row?.entryNo, text) || sameCode(row?.plateNo, text))
     const hits = exact.length ? exact : list
     if (hits.length === 1) {
-      uni.navigateTo({ url: `/pages/detain/detail?id=${hits[0].id}` })
+      const modeQuery = mode.value ? `&mode=${mode.value}` : ''
+      uni.navigateTo({ url: `/pages/detain/detail?id=${hits[0].id}${modeQuery}` })
       return
     }
     if (hits.length > 1) {

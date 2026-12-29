@@ -77,6 +77,7 @@ SELECT id FROM (
 DROP TEMPORARY TABLE IF EXISTS jl_ready;
 CREATE TEMPORARY TABLE jl_ready AS
 SELECT
+    c.id AS id,
     CASE
         WHEN TRIM(c.kouyano) = '' THEN CONCAT('KY-', c.id)
         WHEN (
@@ -151,14 +152,14 @@ LEFT JOIN parking_area pa
 ORDER BY c.id;
 
 INSERT INTO detained_vehicle (
-    detain_no, entry_no, plate_no, vehicle_type, brand_model, vehicle_color,
+    id, detain_no, entry_no, plate_no, vehicle_type, brand_model, vehicle_color,
     mileage, important_equipment, has_key, key_no, parking_lot_id, parking_area_id,
     stall_no, source_area, detain_dept, rescuer_name, rescue_reason, rescue_method,
     rescue_time, rescue_address, status, in_time, out_time, cleared_at,
     operator_in_name, operator_out_name, remark, create_time
 )
 SELECT
-    detain_no, entry_no, plate_no, vehicle_type, brand_model, vehicle_color,
+    id, detain_no, entry_no, plate_no, vehicle_type, brand_model, vehicle_color,
     mileage, important_equipment, has_key, key_no, parking_lot_id, parking_area_id,
     stall_no, source_area, detain_dept, rescuer_name, rescue_reason, rescue_method,
     rescue_time, rescue_address, status, in_time, out_time, cleared_at,

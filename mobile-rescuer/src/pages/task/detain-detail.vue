@@ -18,7 +18,7 @@
       <view class="line">车辆类型：{{ record.vehicleType || '-' }}</view>
       <view class="line">车辆颜色：{{ record.vehicleColor || '-' }}</view>
       <view class="line">行驶里程：{{ record.mileage || '-' }}</view>
-      <view class="line">重要装备：{{ record.importantEquipment || '-' }}</view>
+      <view class="line">车辆保护：{{ record.importantEquipment || '-' }}</view>
       <view class="line">有无钥匙：{{ keyText(record.hasKey) }}</view>
       <view class="line">钥匙编号：{{ record.keyNo || '-' }}</view>
     </view>
@@ -86,6 +86,18 @@
         />
       </view>
       <view v-else class="muted">暂无</view>
+      <view class="section-title" style="margin-top: 24rpx">清理照片</view>
+      <view class="media-grid" v-if="clearMedias.length">
+        <image
+          v-for="m in clearMedias"
+          :key="'c' + m.id"
+          class="thumb"
+          :src="mediaUrl(m.filePath)"
+          mode="aspectFill"
+          @click="preview(clearMedias, m.filePath)"
+        />
+      </view>
+      <view v-else class="muted">暂无</view>
     </view>
 
     <view v-if="canEdit" class="btn-primary" @click="goEdit">编辑入库信息</view>
@@ -120,6 +132,7 @@ const canEdit = computed(() => record.value?.status === 'IN_YARD' && !readonly.v
 const sceneMedias = computed(() => (medias.value || []).filter((m) => m.bizType === 'SCENE'))
 const parkMedias = computed(() => (medias.value || []).filter((m) => m.bizType === 'PARK'))
 const outMedias = computed(() => (medias.value || []).filter((m) => m.bizType === 'OUT'))
+const clearMedias = computed(() => (medias.value || []).filter((m) => m.bizType === 'CLEAR'))
 
 function formatTime(value) {
   if (!value) return '-'

@@ -1,19 +1,14 @@
 <template>
   <view class="page">
     <view class="card">
-      <view class="hint">车牌留空按无牌保存。</view>
       <view class="section">车辆信息</view>
       <view class="field">
         <view class="field-label">扣押编码（强凭编码） *</view>
         <input class="field-input" v-model="form.detainNo" placeholder="请填写强制扣押凭证编码" />
       </view>
       <view class="field">
-        <view class="field-label">车牌号码</view>
-        <input class="field-input" v-model="form.plateNo" placeholder="请填写车牌号码(无牌留空)" />
-      </view>
-      <view class="field">
-        <view class="field-label">厂牌型号</view>
-        <BrandPicker v-model="form.brandModel" :brands="brands" placeholder="请选择或填写厂牌型号" />
+        <view class="field-label">车牌号码 *</view>
+        <input class="field-input" v-model="form.plateNo" placeholder="请填写车牌号码" />
       </view>
       <view class="field">
         <view class="field-label">车辆类型 *</view>
@@ -22,21 +17,20 @@
         </picker>
       </view>
       <view class="field">
-        <view class="field-label">车辆颜色 *</view>
+        <view class="field-label">车辆颜色</view>
         <picker mode="selector" :range="colorNames" @change="onPick('vehicleColor', colorNames, $event)">
           <view class="field-input picker-value" :class="{ placeholder: !form.vehicleColor }">{{ form.vehicleColor || '请选择车辆颜色' }}</view>
         </picker>
       </view>
       <view class="field">
-        <view class="field-label">行驶里程</view>
-        <input class="field-input" v-model="form.mileage" placeholder="请填写行驶里程，单位公里" />
+        <view class="field-label">车辆保护 *</view>
+        <view class="radios">
+          <view class="radio" :class="{ on: form.importantEquipment === '是' }" @click="form.importantEquipment = '是'">是</view>
+          <view class="radio" :class="{ on: form.importantEquipment === '否' }" @click="form.importantEquipment = '否'">否</view>
+        </view>
       </view>
       <view class="field">
-        <view class="field-label">重要装备</view>
-        <input class="field-input" v-model="form.importantEquipment" placeholder="无" />
-      </view>
-      <view class="field">
-        <view class="field-label">有无钥匙</view>
+        <view class="field-label">有无钥匙 *</view>
         <view class="radios">
           <view class="radio" :class="{ on: form.hasKey === 'YES' }" @click="form.hasKey = 'YES'">有</view>
           <view class="radio" :class="{ on: form.hasKey === 'NO' }" @click="form.hasKey = 'NO'">无</view>
@@ -97,10 +91,6 @@
       </view>
       <view class="section">停放信息</view>
       <view class="field">
-        <view class="field-label">入场编号</view>
-        <view class="field-input readonly">{{ form.entryNo || '生成中…' }}</view>
-      </view>
-      <view class="field">
         <view class="field-label">停放场地 *</view>
         <picker mode="selector" :range="lotNames" :disabled="!lotNames.length" @change="onLotPick">
           <view class="field-input picker-value" :class="{ placeholder: !lotLabel }">
@@ -148,7 +138,6 @@ import { allocateEntryNo, checkInDetain, uploadDetainMedia } from '../../api/det
 import { getMe } from '../../api/auth'
 import { listParkingAreas, listParkings } from '../../api/parking'
 import { listLegacyDetainOptions } from '../../api/rescuer'
-import BrandPicker from '../../components/BrandPicker.vue'
 import { chooseImage } from '../../utils/chooseImage.js'
 import { hasAmapKey, loadAmap } from '../../utils/amap.js'
 import { getCurrentFix } from '../../utils/locateCurrent.js'
@@ -167,7 +156,6 @@ const deptNames = ref([])
 const typeNames = ref([])
 const colorNames = ref([])
 const methodNames = ref([])
-const brands = ref([])
 const scenePhotos = ref([])
 const parkPhotos = ref([])
 const reasonLabels = ['未填', '事故', '违法', '救援']
@@ -179,7 +167,7 @@ const form = reactive({
   vehicleType: '',
   vehicleColor: '',
   mileage: '',
-  importantEquipment: '无',
+  importantEquipment: '',
   hasKey: '',
   entryNo: '',
   parkingLotId: '',
@@ -305,7 +293,6 @@ async function loadOptions() {
     typeNames.value = legacy.types || []
     colorNames.value = legacy.colors || []
     methodNames.value = legacy.methods || []
-    brands.value = legacy.brands || []
   } catch (_) {
     lots.value = []
     deptNames.value = []
@@ -371,7 +358,7 @@ function previewLocal(list, index) {
 async function onSubmit() {
   if (submitting.value) return
   const detainNo = form.detainNo.trim()
-  const plateNo = form.plateNo.trim() || '无'
+  const plateNo = form.plateNo.trim()
   const missing = missingCheckinField(form)
   if (missing) {
     uni.showToast({ title: missing, icon: 'none' })
@@ -388,10 +375,10 @@ async function onSubmit() {
       detainNo,
       entryNo: form.entryNo,
       plateNo,
-      brandModel: form.brandModel.trim() || null,
+      brandModel: null,
       vehicleType: form.vehicleType || null,
       vehicleColor: form.vehicleColor || null,
-      mileage: form.mileage.trim() || null,
+      mileage: null,
       importantEquipment: form.importantEquipment.trim() || null,
       hasKey: form.hasKey || null,
       parkingLotId: Number(form.parkingLotId),

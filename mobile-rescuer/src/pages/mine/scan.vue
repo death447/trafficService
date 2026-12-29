@@ -17,7 +17,9 @@ import { onLoad, onReady, onUnload, onHide } from '@dcloudio/uni-app'
 import { Html5Qrcode, Html5QrcodeSupportedFormats } from 'html5-qrcode'
 import { chooseImage } from '../../utils/chooseImage.js'
 import { canUseLiveCamera, readLiveCameraEnv } from '../../utils/liveCamera.js'
-import { decodeScanFile } from '../../utils/scanImage.js'
+import { createCameraInput, decodeScanFile, normalizeScanFile } from '../../utils/scanImage.js'
+import { prepareUploadFile } from '../../utils/heicImage.js'
+import { isDingTalk } from '../../utils/dingtalk/env.js'
 
 const scanFormats = [
   Html5QrcodeSupportedFormats.QR_CODE,
@@ -31,13 +33,16 @@ const showReader = computed(() => liveCameraReady && !cameraFailed.value)
 const showCapture = computed(() => cameraFailed.value)
 const tip = computed(() => (
   showCapture.value
-    ? '请拍摄或选择吊牌照片，识别条形码或二维码。'
+    ? '请靠近吊牌，拍清楚条形码或二维码。'
     : '将吊牌条形码或二维码置于框内。'
 ))
 
 let scanner = null
 let finished = false
 let eventChannel = null
+let cameraInput = null
+let waitingCamera = false
+let cameraWaitTimer = null
 
 const instance = getCurrentInstance()
 
@@ -49,6 +54,7 @@ onLoad(() => {
 })
 
 onReady(() => {
+  mountCameraInput()
   if (liveCameraReady) startCamera()
 })
 
@@ -57,6 +63,12 @@ onHide(() => {
 })
 
 onUnload(() => {
+  clearCameraWait()
+  if (typeof document !== 'undefined') {
+    document.removeEventListener('visibilitychange', onCameraVisible)
+  }
+  if (cameraInput && cameraInput.parentNode) cameraInput.parentNode.removeChild(cameraInput)
+  cameraInput = null
   stopCamera()
 })
 
@@ -149,17 +161,110 @@ function isChooseCancel(error) {
   return /cancel/i.test(message)
 }
 
-async function onCapture() {
+function clearCameraWait() {
+  waitingCamera = false
+  if (cameraWaitTimer) {
+    clearTimeout(cameraWaitTimer)
+    cameraWaitTimer = null
+  }
+}
+
+function mountCameraInput() {
+  if (cameraInput || typeof document === 'undefined' || isDingTalk()) return
+  cameraInput = createCameraInput(document)
+  cameraInput.style.position = 'fixed'
+  cameraInput.style.left = '0'
+  cameraInput.style.top = '0'
+  cameraInput.style.width = '1px'
+  cameraInput.style.height = '1px'
+  cameraInput.style.opacity = '0'
+  cameraInput.addEventListener('cancel', () => {
+    clearCameraWait()
+    status.value = '请点击拍照识别，或从相册选择'
+  })
+  cameraInput.addEventListener('change', () => {
+    const file = cameraInput.files && cameraInput.files[0]
+    clearCameraWait()
+    if (!file) {
+      status.value = '没有收到照片，请重试或从相册选择'
+      uni.showToast({ title: '没有收到照片，请重试或从相册选择', icon: 'none' })
+      return
+    }
+    decodeCameraFile(file)
+  })
+  document.addEventListener('visibilitychange', onCameraVisible)
+}
+
+function onCameraVisible() {
+  if (document.visibilityState !== 'visible' || !waitingCamera) return
+  if (cameraWaitTimer) clearTimeout(cameraWaitTimer)
+  cameraWaitTimer = setTimeout(() => {
+    if (!waitingCamera) return
+    clearCameraWait()
+    status.value = '没有收到照片，请重试或从相册选择'
+    uni.showToast({ title: '没有收到照片，请重试或从相册选择', icon: 'none' })
+  }, 4000)
+}
+
+async function decodeCameraFile(file) {
+  status.value = '正在识别…'
+  let timedOut = false
+  const timer = setTimeout(() => {
+    timedOut = true
+    status.value = '识别时间过长，请改用相册'
+    uni.showToast({ title: '识别时间过长，请改用相册', icon: 'none' })
+  }, 12000)
   try {
-    const paths = await chooseImage({
-      count: 1,
-      sizeType: ['compressed'],
-      sourceType: ['camera']
+    await stopCamera()
+    let prepared = await prepareUploadFile(file)
+    try {
+      prepared = await normalizeScanFile(prepared)
+    } catch (_) {}
+    if (timedOut) return
+    const reader = new Html5Qrcode('qr-reader', {
+      formatsToSupport: scanFormats,
+      useBarCodeDetectorIfSupported: true
     })
-    await decodePath(paths[0])
+    scanner = reader
+    const decoded = await decodeScanFile(reader, prepared)
+    if (timedOut) return
+    await emitSuccess(decoded)
+  } catch (_) {
+    if (timedOut) return
+    status.value = '未识别到条形码或二维码，请重试或手输'
+    uni.showToast({ title: '未识别到条形码或二维码', icon: 'none' })
+    finished = false
+    if (liveCameraReady && !cameraFailed.value) startCamera()
+    else status.value = '请点击拍照识别，或从相册选择'
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+async function onCapture() {
+  status.value = '正在打开相机…'
+  try {
+    if (isDingTalk() || !cameraInput) {
+      const paths = await chooseImage({
+        count: 1,
+        sizeType: ['compressed'],
+        sourceType: ['camera']
+      })
+      const file = await pathToFile(paths[0])
+      await decodeCameraFile(file)
+      return
+    }
+    waitingCamera = true
+    cameraInput.value = ''
+    cameraInput.click()
   } catch (error) {
-    if (isChooseCancel(error)) return
+    clearCameraWait()
+    if (isChooseCancel(error)) {
+      status.value = '请点击拍照识别，或从相册选择'
+      return
+    }
     if (String((error && error.message) || '').includes('HEIC')) return
+    status.value = '拍照失败，请重试或从相册选择'
     uni.showToast({ title: '拍照失败，请重试', icon: 'none' })
   }
 }
@@ -182,9 +287,10 @@ async function onPickImage() {
 async function pathToFile(path) {
   const response = await fetch(path)
   const blob = await response.blob()
-  const name = 'qr-scan.jpg'
+  const type = blob.type || 'image/jpeg'
+  const name = type.includes('png') ? 'qr-scan.png' : 'qr-scan.jpg'
   if (typeof File !== 'undefined') {
-    return new File([blob], name, { type: blob.type || 'image/jpeg' })
+    return new File([blob], name, { type })
   }
   return blob
 }

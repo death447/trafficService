@@ -38,6 +38,17 @@ async function convertHeicToJpegBlob(blob) {
   return Array.isArray(result) ? result[0] : result
 }
 
+async function prepareUploadFile(file) {
+  if (!file || typeof file.slice !== 'function') return file
+  const header = new Uint8Array(await file.slice(0, 16).arrayBuffer())
+  if (!isHeicImage(file, header)) return file
+  const jpeg = await convertHeicToJpegBlob(file)
+  if (typeof File !== 'undefined') {
+    return new File([jpeg], 'photo.jpg', { type: 'image/jpeg' })
+  }
+  return jpeg
+}
+
 async function prepareUploadPath(filePath) {
   if (!filePath || typeof fetch !== 'function' || typeof URL === 'undefined') {
     return filePath
@@ -57,5 +68,6 @@ async function prepareUploadPath(filePath) {
 
 module.exports = {
   isHeicImage,
+  prepareUploadFile,
   prepareUploadPath
 }
