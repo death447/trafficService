@@ -32,9 +32,14 @@ page {
 }
 
 .page {
-  min-height: 100vh;
+  min-height: calc(100vh - var(--window-top, 0px));
   padding: 24rpx;
   box-sizing: border-box;
+}
+
+/* 入库页底部按钮要离开屏幕底边，避免第一次点空。 */
+.page-submit {
+  padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
 }
 
 .card {

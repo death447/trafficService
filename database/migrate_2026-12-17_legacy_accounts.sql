@@ -42,7 +42,8 @@ JOIN `permission` p ON p.permission_code IN (
     'detain:manage', 'detain:query', 'detain:add', 'detain:edit', 'detain:out',
     'detain:clear', 'detain:delete', 'detain:print', 'parking:query',
     'user:manage', 'user:query', 'user:add', 'user:edit', 'user:delete',
-    'dict:manage', 'dict:query', 'vehicle-type:manage', 'vehicle-type:query'
+    'dict:manage', 'dict:query', 'dict:add', 'dict:edit', 'dict:delete',
+    'vehicle-type:manage', 'vehicle-type:query'
 )
 WHERE r.role_code = 'YARD_ADMIN'
   AND NOT EXISTS (

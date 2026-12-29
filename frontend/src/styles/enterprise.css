@@ -139,6 +139,41 @@ button:disabled {
   overflow: hidden;
 }
 
+.filter-control {
+  width: 100%;
+  height: 36px;
+  padding: 0 0.7rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.875rem;
+  line-height: 1.4;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+button.filter-control {
+  background: #fff;
+  color: var(--text-secondary);
+}
+
+button.filter-control:hover {
+  background: #fff;
+  color: var(--text);
+}
+
+.filter-control:focus,
+button.filter-control:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(47, 143, 206, 0.15);
+}
+
+.filter-control::placeholder {
+  color: #94a3b8;
+}
+
 .data-table {
   width: 100%;
   border-collapse: collapse;

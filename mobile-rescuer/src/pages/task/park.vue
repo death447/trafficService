@@ -1,5 +1,5 @@
 <template>
-  <view class="page">
+  <view class="page page-submit">
     <view v-if="detains.length" class="card">
       <view class="section-title">本工单入库记录（{{ detains.length }} 条）</view>
       <view

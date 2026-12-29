@@ -33,7 +33,8 @@
         车牌
         <input
           v-model.trim="filters.plateNo"
-          placeholder="车牌号"
+          class="filter-control"
+          placeholder="请输入车牌号"
           @keyup.enter="onQuery"
         />
       </label>
@@ -41,57 +42,44 @@
         扣留编号
         <input
           v-model.trim="filters.detainNo"
-          placeholder="DV…"
+          class="filter-control"
+          placeholder="请输入扣留编号"
           @keyup.enter="onQuery"
         />
       </label>
       <label>
         状态
-        <select v-model="filters.status">
-          <option value="">全部</option>
-          <option value="IN_YARD">未出场</option>
-          <option value="OUT">已出场</option>
-          <option value="CLEARED">已清理</option>
-        </select>
+        <FilterSelect v-model="filters.status" :options="statusOptions" placeholder="全部状态" />
       </label>
       <label>
         停车场
-        <select v-model="filters.parkingLotId">
-          <option value="">全部</option>
-          <option v-for="lot in parkingLots" :key="lot.id" :value="String(lot.id)">
-            {{ lot.name }}
-          </option>
-        </select>
+        <FilterSelect v-model="filters.parkingLotId" :options="parkingLotOptions" placeholder="全部停车场" />
       </label>
       <label>
         扣押部门
-        <select v-model="filters.detainDept">
-          <option value="">全部</option>
-          <option v-for="item in enabledDetainDepts" :key="item.name" :value="item.name">
-            {{ item.name }}
-          </option>
-        </select>
+        <FilterSelect v-model="filters.detainDept" :options="detainDeptOptions" placeholder="全部部门" />
       </label>
       <label>
         施救人员
-        <input v-model.trim="filters.rescuerName" placeholder="姓名" @keyup.enter="onQuery" />
+        <input
+          v-model.trim="filters.rescuerName"
+          class="filter-control"
+          placeholder="请输入姓名"
+          @keyup.enter="onQuery"
+        />
       </label>
-      <label>
-        入库从
-        <input v-model="filters.inTimeFrom" type="datetime-local" />
-      </label>
-      <label>
-        入库到
-        <input v-model="filters.inTimeTo" type="datetime-local" />
-      </label>
-      <label>
-        出场从
-        <input v-model="filters.outTimeFrom" type="datetime-local" />
-      </label>
-      <label>
-        出场到
-        <input v-model="filters.outTimeTo" type="datetime-local" />
-      </label>
+      <div class="filter-range">
+        <span class="filter-range-label">入库时间</span>
+        <FilterDateTime v-model="filters.inTimeFrom" placeholder="开始时间" />
+        <span class="filter-range-sep">至</span>
+        <FilterDateTime v-model="filters.inTimeTo" placeholder="结束时间" />
+      </div>
+      <div class="filter-range">
+        <span class="filter-range-label">出场时间</span>
+        <FilterDateTime v-model="filters.outTimeFrom" placeholder="开始时间" />
+        <span class="filter-range-sep">至</span>
+        <FilterDateTime v-model="filters.outTimeTo" placeholder="结束时间" />
+      </div>
       <div class="filter-actions">
         <button type="button" @click="onQuery">查询</button>
         <button type="button" class="secondary" @click="resetFilters">重置</button>
@@ -557,6 +545,8 @@ import { getMeApi } from '../../api/auth'
 import { listParkings, listParkingAreas } from '../../api/parking'
 import { listLegacyDetainOptions } from '../../api/dict'
 import PaginationBar from '../../components/PaginationBar.vue'
+import FilterSelect from '../../components/FilterSelect.vue'
+import FilterDateTime from '../../components/FilterDateTime.vue'
 import { missingCheckinField } from '../../utils/checkinRequired'
 import { useUserStore } from '../../stores/user'
 import {
@@ -649,6 +639,23 @@ const statusLabels = {
 const enabledParkings = computed(() =>
   parkingLots.value.filter((lot) => lot.status === 'ENABLED')
 )
+
+const statusOptions = [
+  { value: '', label: '全部状态' },
+  { value: 'IN_YARD', label: '未出场' },
+  { value: 'OUT', label: '已出场' },
+  { value: 'CLEARED', label: '已清理' }
+]
+
+const parkingLotOptions = computed(() => [
+  { value: '', label: '全部停车场' },
+  ...parkingLots.value.map((lot) => ({ value: String(lot.id), label: lot.name }))
+])
+
+const detainDeptOptions = computed(() => [
+  { value: '', label: '全部部门' },
+  ...enabledDetainDepts.value.map((item) => ({ value: item.name, label: item.name }))
+])
 
 /** Edit: include current lot even if DISABLED; reject other disabled lots. */
 const formParkingOptions = computed(() => {
@@ -1281,37 +1288,89 @@ onMounted(async () => {
 }
 
 .filters {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.85rem 1rem;
-  align-items: flex-end;
-  padding: 0.9rem 1rem;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 0.8rem 0.85rem;
+  align-items: end;
+  padding: 1rem 1.05rem;
   margin-bottom: 1rem;
+  overflow: visible;
 }
 
 .filters label {
   display: flex;
   flex-direction: column;
-  gap: 0.3rem;
+  gap: 0.35rem;
   font-size: 0.8rem;
   color: var(--text-secondary);
-  min-width: 140px;
+  min-width: 0;
 }
 
-.filters input,
-.filters select {
-  padding: 0.45rem 0.6rem;
+.filter-control,
+.filters input.filter-control {
+  width: 100%;
+  height: 36px;
+  padding: 0 0.7rem;
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius);
+  border-radius: 8px;
+  font-family: inherit;
   font-size: 0.875rem;
   color: var(--text);
   background: #fff;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.filter-control:focus,
+.filters input.filter-control:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(47, 143, 206, 0.15);
+}
+
+.filter-control::placeholder {
+  color: #94a3b8;
+}
+
+.filter-range {
+  grid-column: span 3;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.filter-range-label {
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+.filter-range-sep {
+  color: var(--text-secondary);
+  font-size: 0.8rem;
 }
 
 .filter-actions {
+  grid-column: 1 / -1;
   display: flex;
+  align-items: center;
+  justify-content: flex-end;
   gap: 0.5rem;
-  padding-bottom: 0.05rem;
+}
+
+.filter-actions button {
+  height: 36px;
+  padding: 0 0.95rem;
+}
+
+@media (max-width: 1180px) {
+  .filters {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .filter-range {
+    grid-column: span 3;
+  }
 }
 
 .empty-cell {

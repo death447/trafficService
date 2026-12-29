@@ -1,5 +1,5 @@
 <template>
-  <view class="page">
+  <view class="page page-submit">
     <view class="card">
       <view class="section">车辆信息</view>
       <view class="field">
