@@ -90,7 +90,7 @@ watch(
 .hangtag-hole {
   width: 2.4mm;
   height: 2.4mm;
-  margin-bottom: 1.1mm;
+  margin-bottom: 7.7mm;
   border: 0.3mm solid #8b9096;
   border-radius: 50%;
   background: #eef1f4;

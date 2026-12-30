@@ -7,16 +7,26 @@
 
     <p v-if="error" class="error">{{ error }}</p>
     <p v-if="loading" class="loading-text">加载中…</p>
-    <HangtagFace v-else-if="vehicle" :record="vehicle" />
+    <div v-else-if="vehicle" class="hangtag-copies">
+      <div
+        v-for="item in printSheets"
+        :key="item.key"
+        class="hangtag-copy"
+        :class="{ extra: item.copy > 1 }"
+      >
+        <HangtagFace :record="item.row" />
+      </div>
+    </div>
   </div>
 </template>
 
 <script setup>
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getDetain, getHangtag } from '../../api/detain'
 import { useUserStore } from '../../stores/user'
 import HangtagFace from '../../components/HangtagFace.vue'
+import { expandHangtagCopies } from '../../utils/hangtagCopies'
 
 const route = useRoute()
 const router = useRouter()
@@ -25,6 +35,7 @@ const store = useUserStore()
 const vehicle = ref(null)
 const loading = ref(false)
 const error = ref('')
+const printSheets = computed(() => expandHangtagCopies(vehicle.value ? [vehicle.value] : []))
 
 async function loadDetail() {
   loading.value = true
@@ -74,6 +85,10 @@ onMounted(() => {
   margin: 0 auto;
 }
 
+.hangtag-copy.extra {
+  display: none;
+}
+
 @media print {
   .hangtag-page {
     padding: 0;
@@ -85,9 +100,28 @@ onMounted(() => {
     display: none !important;
   }
 
+  .hangtag-copy,
+  .hangtag-copy.extra {
+    display: block;
+    break-after: page;
+    page-break-after: always;
+  }
+
+  .hangtag-copy:last-child {
+    break-after: auto;
+    page-break-after: auto;
+  }
+
   .hangtag-page :deep(.hangtag-face) {
     margin: 0;
     border-color: #bbb;
   }
+}
+</style>
+
+<style>
+@page {
+  size: 50mm 70mm;
+  margin: 0;
 }
 </style>

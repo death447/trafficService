@@ -51,7 +51,12 @@
     <p v-if="error" class="error">{{ error }}</p>
     <p v-if="loading && !printQueue.length" class="loading-text">加载中…</p>
     <div v-else-if="printQueue.length" class="hangtag-grid">
-      <div v-for="row in printQueue" :key="`print-${row.id}`" class="hangtag-cell">
+      <div
+        v-for="row in printQueue"
+        :key="`print-${row.id}`"
+        class="hangtag-cell"
+        :class="{ printed: isHangtagPrinted(row) }"
+      >
         <div class="hangtag-preview">
           <HangtagFace :record="row" />
         </div>
@@ -59,10 +64,16 @@
     </div>
     <div v-else-if="!vehicles.length" class="panel empty-board">暂无入库吊牌</div>
     <div v-else class="hangtag-grid">
-      <div v-for="row in vehicles" :key="row.id" class="hangtag-cell">
+      <div
+        v-for="row in vehicles"
+        :key="row.id"
+        class="hangtag-cell"
+        :class="{ printed: isHangtagPrinted(row) }"
+      >
         <div class="hangtag-preview">
           <HangtagFace :record="row" />
         </div>
+        <span v-if="hangtagPrintLabel(row)" class="print-mark no-print">{{ hangtagPrintLabel(row) }}</span>
         <router-link
           class="tile-print no-print"
           :to="`/detained-vehicles/${row.id}/hangtag`"
@@ -82,11 +93,19 @@
       @update:page="onPageChange"
       @update:size="onSizeChange"
     />
+
+    <div v-if="printSheets.length" class="hangtag-print-sheet">
+      <div v-for="item in printSheets" :key="item.key" class="hangtag-cell">
+        <div class="hangtag-preview">
+          <HangtagFace :record="item.row" />
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
 <script setup>
-import { nextTick, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useUserStore } from '../../stores/user'
 import { listHangtags, listUnprintedHangtags, markHangtagsPrinted } from '../../api/detain'
@@ -102,6 +121,8 @@ import {
   shouldAutoFinishPrint,
   writeAutoPrintEnabled
 } from '../../utils/hangtagAutoPrint'
+import { hangtagPrintLabel, isHangtagPrinted } from '../../utils/hangtagPrintMark'
+import { expandHangtagCopies } from '../../utils/hangtagCopies'
 
 const router = useRouter()
 const store = useUserStore()
@@ -119,6 +140,8 @@ const countdownSec = ref(0)
 let countdownTimer = null
 let nextPollAt = 0
 let polling = false
+
+const printSheets = computed(() => expandHangtagCopies(printQueue.value.length ? printQueue.value : vehicles.value))
 
 const statusOptions = [
   { value: '', label: '全部状态' },
@@ -344,6 +367,10 @@ onUnmounted(() => {
   margin-bottom: 1rem;
 }
 
+.hangtag-print-sheet {
+  display: none;
+}
+
 .hangtag-cell {
   display: flex;
   flex-direction: column;
@@ -367,7 +394,24 @@ onUnmounted(() => {
 .hangtag-preview :deep(.hangtag-hole) {
   width: 10px;
   height: 10px;
-  margin-bottom: 4px;
+  margin-bottom: 34px;
+}
+
+.hangtag-cell.printed .hangtag-preview {
+  filter: grayscale(1);
+  opacity: 0.55;
+}
+
+.hangtag-cell.printed :deep(.hangtag-face) {
+  background: #d1d5db;
+  color: #4b5563;
+  border-color: #9ca3af;
+}
+
+.print-mark {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #4b5563;
 }
 
 .hangtag-preview :deep(.hangtag-line) {
@@ -417,15 +461,34 @@ onUnmounted(() => {
   }
 
   .hangtag-grid {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 3mm;
+    display: none !important;
+  }
+
+  .hangtag-print-sheet {
+    display: block;
     margin: 0;
   }
 
   .hangtag-cell {
     break-inside: avoid;
     page-break-inside: avoid;
+    break-after: page;
+    page-break-after: always;
+    width: 50mm;
+    height: 70mm;
+  }
+
+  .hangtag-cell:last-child {
+    break-after: auto;
+    page-break-after: auto;
+  }
+
+  .hangtag-cell.printed .hangtag-preview,
+  .hangtag-cell.printed :deep(.hangtag-face) {
+    filter: none;
+    opacity: 1;
+    background: #fff;
+    color: #111;
   }
 
   .hangtag-preview {
@@ -444,7 +507,7 @@ onUnmounted(() => {
   .hangtag-preview :deep(.hangtag-hole) {
     width: 2.4mm;
     height: 2.4mm;
-    margin-bottom: 1.1mm;
+    margin-bottom: 7.7mm;
   }
 
   .hangtag-preview :deep(.hangtag-line),
@@ -465,5 +528,12 @@ onUnmounted(() => {
     height: 26mm !important;
     margin-top: 1.6mm;
   }
+}
+</style>
+
+<style>
+@page {
+  size: 50mm 70mm;
+  margin: 0;
 }
 </style>
