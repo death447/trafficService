@@ -4,6 +4,14 @@ export function listDetains(params) {
   return request.get('/detain/list', { params })
 }
 
+export function listUnprintedHangtags() {
+  return request.get('/detain/hangtags/unprinted')
+}
+
+export function markHangtagsPrinted(ids) {
+  return request.post('/detain/hangtags/printed', { ids })
+}
+
 export function exportDetains(params) {
   return request.get('/detain/export', { params, responseType: 'blob', timeout: 120000 })
 }

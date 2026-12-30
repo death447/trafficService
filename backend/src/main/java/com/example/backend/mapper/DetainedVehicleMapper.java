@@ -203,4 +203,21 @@ public interface DetainedVehicleMapper {
 
     @Delete("DELETE FROM detained_vehicle WHERE id = #{id}")
     int deleteById(Long id);
+
+    @Select("<script>" +
+            "SELECT * FROM detained_vehicle WHERE hangtag_printed = 0 AND status = 'IN_YARD'" +
+            "<if test='deptScope != null and deptScope.size() &gt; 0'> AND detain_dept IN " +
+            "<foreach collection='deptScope' item='dept' open='(' separator=',' close=')'>#{dept}</foreach></if>" +
+            " ORDER BY id ASC LIMIT #{limit}" +
+            "</script>")
+    List<DetainedVehicle> selectUnprintedHangtags(@Param("deptScope") List<String> deptScope,
+                                                  @Param("limit") int limit);
+
+    @Update("<script>" +
+            "UPDATE detained_vehicle SET hangtag_printed = 1 WHERE hangtag_printed = 0 AND id IN " +
+            "<foreach collection='ids' item='id' open='(' separator=',' close=')'>#{id}</foreach>" +
+            "<if test='deptScope != null and deptScope.size() &gt; 0'> AND detain_dept IN " +
+            "<foreach collection='deptScope' item='dept' open='(' separator=',' close=')'>#{dept}</foreach></if>" +
+            "</script>")
+    int markHangtagsPrinted(@Param("ids") List<Long> ids, @Param("deptScope") List<String> deptScope);
 }

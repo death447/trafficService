@@ -123,6 +123,27 @@ public class DetainedVehicleService {
         return result;
     }
 
+    public List<DetainedVehicle> listUnprintedHangtags() {
+        List<DetainedVehicle> rows = detainedVehicleMapper.selectUnprintedHangtags(currentDeptScope(), 20);
+        if (rows == null || rows.isEmpty()) {
+            return List.of();
+        }
+        rows.forEach(this::enrich);
+        return rows;
+    }
+
+    @Transactional
+    public int markHangtagsPrinted(List<Long> ids) {
+        if (ids == null || ids.isEmpty()) {
+            throw new RuntimeException("请选择要标记的吊牌");
+        }
+        List<Long> clean = ids.stream().filter(id -> id != null).distinct().toList();
+        if (clean.isEmpty()) {
+            throw new RuntimeException("请选择要标记的吊牌");
+        }
+        return detainedVehicleMapper.markHangtagsPrinted(clean, currentDeptScope());
+    }
+
     public byte[] export(String plateNo, String detainNo, String status,
                          Long parkingLotId, String detainDept, String rescuerName,
                          LocalDateTime inFrom, LocalDateTime inTo,

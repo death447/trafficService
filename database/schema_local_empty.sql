@@ -378,6 +378,7 @@ CREATE TABLE `detained_vehicle` (
   `operator_out_id` BIGINT DEFAULT NULL COMMENT '出库操作人 user.id',
   `operator_out_name` VARCHAR(50) DEFAULT NULL COMMENT '出库经办人姓名',
   `remark` VARCHAR(200) DEFAULT NULL,
+  `hangtag_printed` TINYINT(1) NOT NULL DEFAULT 0 COMMENT '吊牌是否已打印 0未打印 1已打印',
   `create_time` DATETIME DEFAULT CURRENT_TIMESTAMP,
   `update_time` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
@@ -387,7 +388,8 @@ CREATE TABLE `detained_vehicle` (
   KEY `idx_status` (`status`),
   KEY `idx_parking_lot_id` (`parking_lot_id`),
   KEY `idx_parking_area_id` (`parking_area_id`),
-  KEY `idx_dispatch_order_id` (`dispatch_order_id`)
+  KEY `idx_dispatch_order_id` (`dispatch_order_id`),
+  KEY `idx_hangtag_printed` (`hangtag_printed`, `status`, `id`)
 ) ENGINE=InnoDB AUTO_INCREMENT=100000 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='扣留车辆';
 
 CREATE TABLE `detain_media` (

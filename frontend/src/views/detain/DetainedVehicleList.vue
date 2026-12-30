@@ -24,6 +24,9 @@
         <button type="button" class="secondary" :disabled="exporting" @click="onExport">
           {{ exporting ? '导出中…' : '导出 Excel' }}
         </button>
+        <router-link v-auth="'detain:print'" to="/detained-vehicles/hangtags" class="secondary hangtag-board-link">
+          入库吊牌
+        </router-link>
         <button v-auth="'detain:add'" type="button" @click="openCreate">入库</button>
       </div>
     </div>
@@ -1252,6 +1255,24 @@ onMounted(async () => {
   gap: 0.5rem;
   flex-shrink: 0;
   align-items: flex-start;
+}
+
+.hangtag-board-link {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.4rem 0.85rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg-surface);
+  color: var(--text);
+  font-size: 0.875rem;
+  line-height: 1.4;
+  text-decoration: none;
+}
+
+.hangtag-board-link:hover {
+  background: var(--bg-muted);
+  color: var(--text);
 }
 
 .column-picker {

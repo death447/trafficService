@@ -383,3 +383,23 @@ button.filter-control:focus {
   color: var(--text-secondary);
   font-size: 0.9rem;
 }
+
+@media print {
+  .sidebar,
+  .topbar {
+    display: none !important;
+  }
+
+  .app-shell,
+  .main-area,
+  .content {
+    display: block !important;
+    min-height: auto !important;
+    overflow: visible !important;
+    height: auto !important;
+  }
+
+  body {
+    background: #fff !important;
+  }
+}

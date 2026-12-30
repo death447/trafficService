@@ -1,5 +1,5 @@
 <template>
-  <view class="page" v-if="record">
+  <view class="page page-submit" v-if="record">
     <view class="card">
       <view class="row-top">
         <view class="plate-line">{{ record.plateNo || '无牌' }}</view>
@@ -136,7 +136,7 @@
       {{ submitting ? '清理中…' : '清理' }}
     </view>
     <view v-if="clearBlocked" class="muted center-tip">车辆出库后不能清理</view>
-    <view v-if="canDelete" class="btn-ghost" :class="{ 'btn-disabled': submitting }" @click="onDelete">删除误入库</view>
+    <view v-if="canDelete" class="btn-ghost delete-btn" :class="{ 'btn-disabled': submitting }" @click="onDelete">删除误入库</view>
   </view>
   <view v-else-if="loading" class="page muted center">加载中…</view>
   <view v-else class="page muted center">
@@ -165,8 +165,8 @@ const loadError = ref('')
 const notFound = ref(false)
 
 const perms = ref(getUserState().permissions || [])
-const canOut = computed(() => actionMode.value !== 'clear' && record.value?.status === 'IN_YARD' && perms.value.includes('detain:out'))
-const canClear = computed(() => actionMode.value !== 'exit' && record.value?.status === 'IN_YARD' && perms.value.includes('detain:clear'))
+const canOut = computed(() => actionMode.value === 'exit' && record.value?.status === 'IN_YARD' && perms.value.includes('detain:out'))
+const canClear = computed(() => actionMode.value === 'clear' && record.value?.status === 'IN_YARD' && perms.value.includes('detain:clear'))
 const clearBlocked = computed(() => actionMode.value === 'clear' && record.value?.status === 'OUT')
 const canDelete = computed(() => !actionMode.value && record.value?.status === 'IN_YARD' && perms.value.includes('detain:delete'))
 const sceneMedias = computed(() => medias.value.filter((m) => m.bizType === 'SCENE'))
@@ -460,6 +460,9 @@ async function addPendingClear() {
 }
 .retry {
   margin-top: 24rpx;
+}
+.delete-btn {
+  margin-top: 8rpx;
 }
 .media-grid {
   display: flex;

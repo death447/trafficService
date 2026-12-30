@@ -1180,6 +1180,36 @@ class DetainedVehicleServiceTest {
         return media;
     }
 
+    @Test
+    void listUnprintedHangtagsReturnsOldestInYardBatch() {
+        DetainedVehicle older = inYard(10L, "浙A00001");
+        older.setHangtagPrinted(false);
+        when(detainedVehicleMapper.selectUnprintedHangtags(isNull(), eq(20))).thenReturn(List.of(older));
+
+        List<DetainedVehicle> rows = service.listUnprintedHangtags();
+
+        assertEquals(1, rows.size());
+        assertEquals(10L, rows.get(0).getId());
+        verify(detainedVehicleMapper).selectUnprintedHangtags(null, 20);
+    }
+
+    @Test
+    void markHangtagsPrintedUpdatesGivenIds() {
+        when(detainedVehicleMapper.markHangtagsPrinted(eq(List.of(10L, 11L)), isNull())).thenReturn(2);
+
+        int updated = service.markHangtagsPrinted(List.of(10L, 11L));
+
+        assertEquals(2, updated);
+        verify(detainedVehicleMapper).markHangtagsPrinted(List.of(10L, 11L), null);
+    }
+
+    @Test
+    void markHangtagsPrintedRejectsEmptyIds() {
+        RuntimeException ex = assertThrows(RuntimeException.class, () -> service.markHangtagsPrinted(List.of()));
+        assertEquals("请选择要标记的吊牌", ex.getMessage());
+        verify(detainedVehicleMapper, never()).markHangtagsPrinted(any(), any());
+    }
+
     private static DetainedVehicle inYard(Long id, String plate) {
         DetainedVehicle v = new DetainedVehicle();
         v.setId(id);

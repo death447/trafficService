@@ -74,10 +74,19 @@
           v-auth="'detain:manage'"
           to="/detained-vehicles"
           class="nav-item"
-          active-class="active"
+          :class="{ active: route.path === '/detained-vehicles' }"
         >
           <span class="nav-ico">扣</span>
           扣留车辆
+        </router-link>
+        <router-link
+          v-auth="'detain:print'"
+          to="/detained-vehicles/hangtags"
+          class="nav-item"
+          :class="{ active: route.path === '/detained-vehicles/hangtags' }"
+        >
+          <span class="nav-ico">牌</span>
+          入库吊牌
         </router-link>
         <router-link
           v-auth="'schedule:manage'"
@@ -200,6 +209,7 @@ const pageTitle = computed(() => {
   if (path === '/dispatches/new') return '新建工单'
   if (/^\/dispatches\/[^/]+$/.test(path) && path !== '/dispatches/new') return '工单详情'
   if (/^\/detained-vehicles\/[^/]+\/hangtag$/.test(path)) return '吊牌打印'
+  if (path === '/detained-vehicles/hangtags') return '入库吊牌'
   const map = {
     '/': '工作台概览',
     '/users': '用户管理',

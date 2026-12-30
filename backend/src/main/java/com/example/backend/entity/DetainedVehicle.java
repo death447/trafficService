@@ -37,6 +37,7 @@ public class DetainedVehicle {
     private Long operatorOutId;
     private String operatorOutName;
     private String remark;
+    private Boolean hangtagPrinted;
     private LocalDateTime createTime;
     private LocalDateTime updateTime;
 

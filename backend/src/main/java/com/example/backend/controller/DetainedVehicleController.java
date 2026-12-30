@@ -7,6 +7,7 @@ import com.example.backend.dto.DetainClearRequest;
 import com.example.backend.dto.DetainInRequest;
 import com.example.backend.dto.DetainOutRequest;
 import com.example.backend.dto.DetainUpdateRequest;
+import com.example.backend.dto.HangtagPrintedRequest;
 import com.example.backend.entity.DetainMedia;
 import com.example.backend.entity.DetainedVehicle;
 import com.example.backend.security.CustomUserDetails;
@@ -127,6 +128,25 @@ public class DetainedVehicleController {
             if ("请输入车牌".equals(e.getMessage())) {
                 return Result.error(400, e.getMessage());
             }
+            return Result.error(e.getMessage());
+        }
+    }
+
+    @GetMapping("/hangtags/unprinted")
+    @PreAuthorize("hasAuthority('detain:print')")
+    public Result<Map<String, Object>> unprintedHangtags() {
+        return Result.success(Map.of("list", detainedVehicleService.listUnprintedHangtags()));
+    }
+
+    @PostMapping("/hangtags/printed")
+    @OperationLog(module = "扣留车辆", action = "标记吊牌已打印", bizType = "detained_vehicle")
+    @PreAuthorize("hasAuthority('detain:print')")
+    public Result<Map<String, Integer>> markHangtagsPrinted(@RequestBody HangtagPrintedRequest body) {
+        try {
+            List<Long> ids = body == null ? null : body.getIds();
+            int updated = detainedVehicleService.markHangtagsPrinted(ids);
+            return Result.success(Map.of("updated", updated));
+        } catch (RuntimeException e) {
             return Result.error(e.getMessage());
         }
     }

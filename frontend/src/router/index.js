@@ -78,6 +78,12 @@ const routes = [
     meta: { permissions: ['detain:manage'] }
   },
   {
+    path: '/detained-vehicles/hangtags',
+    name: 'HangtagBoard',
+    component: () => import('../views/detain/HangtagBoard.vue'),
+    meta: { permissions: ['detain:print'] }
+  },
+  {
     path: '/detained-vehicles/:id/hangtag',
     name: 'HangtagPrint',
     component: () => import('../views/detain/HangtagPrint.vue'),
