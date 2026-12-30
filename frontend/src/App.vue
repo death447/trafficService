@@ -14,8 +14,9 @@
       </div>
 
       <nav class="side-nav">
-        <p class="nav-section">工作台</p>
+        <p v-if="!hangtagOnly" class="nav-section">工作台</p>
         <router-link
+          v-if="!hangtagOnly"
           to="/"
           class="nav-item"
           :class="{ active: route.path === '/' }"
@@ -80,7 +81,7 @@
           扣留车辆
         </router-link>
         <router-link
-          v-auth="'detain:print'"
+          v-auth="'hangtag:manage'"
           to="/detained-vehicles/hangtags"
           class="nav-item"
           :class="{ active: route.path === '/detained-vehicles/hangtags' }"
@@ -98,7 +99,7 @@
           排班管理
         </router-link>
 
-        <p class="nav-section">系统管理</p>
+        <p v-if="!hangtagOnly" class="nav-section">系统管理</p>
         <router-link
           v-auth="'user:manage'"
           to="/users"
@@ -188,6 +189,7 @@
 import { computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useUserStore } from './stores/user'
+import { isHangtagOnlyAccount } from './utils/hangtagAccess'
 
 const route = useRoute()
 const router = useRouter()
@@ -203,6 +205,8 @@ const isBareShell = computed(
     route.path === '/login' ||
     /^\/detained-vehicles\/[^/]+\/hangtag$/.test(route.path)
 )
+
+const hangtagOnly = computed(() => isHangtagOnlyAccount(store.permissions))
 
 const pageTitle = computed(() => {
   const path = route.path

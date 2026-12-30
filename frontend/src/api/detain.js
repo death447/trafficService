@@ -4,6 +4,14 @@ export function listDetains(params) {
   return request.get('/detain/list', { params })
 }
 
+export function listHangtags(params) {
+  return request.get('/detain/hangtags', { params })
+}
+
+export function getHangtag(id) {
+  return request.get(`/detain/hangtags/${id}`)
+}
+
 export function listUnprintedHangtags() {
   return request.get('/detain/hangtags/unprinted')
 }

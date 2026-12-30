@@ -60,6 +60,7 @@
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useUserStore } from '../stores/user'
+import { landingPathForPermissions } from '../utils/hangtagAccess'
 
 const router = useRouter()
 const store = useUserStore()
@@ -74,7 +75,7 @@ async function onSubmit() {
   loading.value = true
   try {
     await store.login(username.value, password.value)
-    router.push('/')
+    router.push(landingPathForPermissions(store.permissions))
   } catch (e) {
     error.value = e.response?.data?.message || e.message || '登录失败'
   } finally {

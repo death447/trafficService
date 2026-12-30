@@ -123,6 +123,14 @@ public class DetainedVehicleService {
         return result;
     }
 
+    public Map<String, Object> listHangtags(String plateNo, String detainNo, String status, PageParams pp) {
+        return list(plateNo, detainNo, status, null, null, null, null, null, null, null, null, pp);
+    }
+
+    public DetainedVehicle getHangtag(Long id) {
+        return findById(id);
+    }
+
     public List<DetainedVehicle> listUnprintedHangtags() {
         List<DetainedVehicle> rows = detainedVehicleMapper.selectUnprintedHangtags(currentDeptScope(), 20);
         if (rows == null || rows.isEmpty()) {

@@ -11,7 +11,7 @@
         <p v-if="pollHint" class="counts">{{ pollHint }}</p>
       </div>
       <div class="header-actions">
-        <button type="button" class="secondary" @click="goList">返回扣留车辆</button>
+        <button v-if="canOpenDetainList" type="button" class="secondary" @click="goList">返回扣留车辆</button>
         <button type="button" class="secondary" @click="toggleAutoPrint">
           {{ autoPrint ? '关闭自动打印' : '开启自动打印' }}
         </button>
@@ -96,7 +96,8 @@
 <script setup>
 import { nextTick, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { listDetains, listUnprintedHangtags, markHangtagsPrinted } from '../../api/detain'
+import { useUserStore } from '../../stores/user'
+import { listHangtags, listUnprintedHangtags, markHangtagsPrinted } from '../../api/detain'
 import FilterSelect from '../../components/FilterSelect.vue'
 import HangtagFace from '../../components/HangtagFace.vue'
 import PaginationBar from '../../components/PaginationBar.vue'
@@ -109,6 +110,8 @@ import {
 } from '../../utils/hangtagAutoPrint'
 
 const router = useRouter()
+const store = useUserStore()
+const canOpenDetainList = store.hasPermission('detain:manage')
 const vehicles = ref([])
 const loading = ref(false)
 const error = ref('')
@@ -139,7 +142,7 @@ async function loadList(silent = false) {
     if (filters.plateNo) params.plateNo = filters.plateNo
     if (filters.detainNo) params.detainNo = filters.detainNo
     if (filters.status) params.status = filters.status
-    const res = await listDetains(params)
+    const res = await listHangtags(params)
     vehicles.value = res.data?.list || []
     pagination.total = res.data?.total || 0
   } catch (e) {

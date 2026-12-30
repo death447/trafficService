@@ -1181,6 +1181,36 @@ class DetainedVehicleServiceTest {
     }
 
     @Test
+    void listHangtagsUsesPagedDetainQuery() {
+        DetainedVehicle row = inYard(10L, "浙A00001");
+        when(detainedVehicleMapper.count(eq("浙A00001"), isNull(), isNull(), isNull(), isNull(),
+                isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull())).thenReturn(1L);
+        when(detainedVehicleMapper.selectPage(eq("浙A00001"), isNull(), isNull(), isNull(), isNull(),
+                isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), eq(0), eq(20)))
+                .thenReturn(List.of(row));
+        when(detainedVehicleMapper.countStatus(eq("IN_YARD"), isNull())).thenReturn(1L);
+        when(detainedVehicleMapper.countStatus(eq("OUT"), isNull())).thenReturn(0L);
+        when(detainedVehicleMapper.countStatus(eq("CLEARED"), isNull())).thenReturn(0L);
+
+        Map<String, Object> result = service.listHangtags("浙A00001", null, null, PageParams.normalize(1, 20));
+
+        assertEquals(1L, result.get("total"));
+        @SuppressWarnings("unchecked")
+        List<DetainedVehicle> list = (List<DetainedVehicle>) result.get("list");
+        assertEquals(10L, list.get(0).getId());
+    }
+
+    @Test
+    void getHangtagReturnsVisibleRecord() {
+        DetainedVehicle row = inYard(10L, "浙A00001");
+        when(detainedVehicleMapper.findById(10L)).thenReturn(row);
+
+        DetainedVehicle found = service.getHangtag(10L);
+
+        assertEquals("浙A00001", found.getPlateNo());
+    }
+
+    @Test
     void listUnprintedHangtagsReturnsOldestInYardBatch() {
         DetainedVehicle older = inYard(10L, "浙A00001");
         older.setHangtagPrinted(false);

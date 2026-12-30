@@ -132,15 +132,27 @@ public class DetainedVehicleController {
         }
     }
 
+    @GetMapping("/hangtags")
+    @PreAuthorize("hasAuthority('hangtag:manage')")
+    public Result<Map<String, Object>> listHangtags(
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) String plateNo,
+            @RequestParam(required = false) String detainNo,
+            @RequestParam(required = false) String status) {
+        PageParams pp = PageParams.normalize(page, size);
+        return Result.success(detainedVehicleService.listHangtags(plateNo, detainNo, status, pp));
+    }
+
     @GetMapping("/hangtags/unprinted")
-    @PreAuthorize("hasAuthority('detain:print')")
+    @PreAuthorize("hasAuthority('hangtag:manage')")
     public Result<Map<String, Object>> unprintedHangtags() {
         return Result.success(Map.of("list", detainedVehicleService.listUnprintedHangtags()));
     }
 
     @PostMapping("/hangtags/printed")
-    @OperationLog(module = "扣留车辆", action = "标记吊牌已打印", bizType = "detained_vehicle")
-    @PreAuthorize("hasAuthority('detain:print')")
+    @OperationLog(module = "入库吊牌", action = "标记吊牌已打印", bizType = "detained_vehicle")
+    @PreAuthorize("hasAuthority('hangtag:manage')")
     public Result<Map<String, Integer>> markHangtagsPrinted(@RequestBody HangtagPrintedRequest body) {
         try {
             List<Long> ids = body == null ? null : body.getIds();
@@ -149,6 +161,16 @@ public class DetainedVehicleController {
         } catch (RuntimeException e) {
             return Result.error(e.getMessage());
         }
+    }
+
+    @GetMapping("/hangtags/{id}")
+    @PreAuthorize("hasAuthority('hangtag:manage')")
+    public Result<DetainedVehicle> getHangtag(@PathVariable Long id) {
+        DetainedVehicle vehicle = detainedVehicleService.getHangtag(id);
+        if (vehicle == null) {
+            return Result.error("扣留车辆不存在");
+        }
+        return Result.success(vehicle);
     }
 
     @GetMapping("/{id}")

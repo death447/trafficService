@@ -24,7 +24,7 @@
         <button type="button" class="secondary" :disabled="exporting" @click="onExport">
           {{ exporting ? '导出中…' : '导出 Excel' }}
         </button>
-        <router-link v-auth="'detain:print'" to="/detained-vehicles/hangtags" class="secondary hangtag-board-link">
+        <router-link v-auth="'hangtag:manage'" to="/detained-vehicles/hangtags" class="secondary hangtag-board-link">
           入库吊牌
         </router-link>
         <button v-auth="'detain:add'" type="button" @click="openCreate">入库</button>

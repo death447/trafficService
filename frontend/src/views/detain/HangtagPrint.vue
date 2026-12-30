@@ -14,11 +14,13 @@
 <script setup>
 import { onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { getDetain } from '../../api/detain'
+import { getDetain, getHangtag } from '../../api/detain'
+import { useUserStore } from '../../stores/user'
 import HangtagFace from '../../components/HangtagFace.vue'
 
 const route = useRoute()
 const router = useRouter()
+const store = useUserStore()
 
 const vehicle = ref(null)
 const loading = ref(false)
@@ -28,7 +30,9 @@ async function loadDetail() {
   loading.value = true
   error.value = ''
   try {
-    const res = await getDetain(route.params.id)
+    const res = store.hasPermission('hangtag:manage')
+      ? await getHangtag(route.params.id)
+      : await getDetain(route.params.id)
     vehicle.value = res.data || null
     if (!vehicle.value) {
       error.value = '扣留车辆不存在'
@@ -45,7 +49,7 @@ function onPrint() {
 }
 
 function goBack() {
-  router.push('/detained-vehicles')
+  router.push(store.hasPermission('hangtag:manage') ? '/detained-vehicles/hangtags' : '/detained-vehicles')
 }
 
 onMounted(() => {

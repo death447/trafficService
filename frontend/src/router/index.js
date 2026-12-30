@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { useUserStore } from '../stores/user'
+import { isHangtagOnlyAccount, HANGTAG_HOME_PATH } from '../utils/hangtagAccess'
 
 const routes = [
   {
@@ -81,13 +82,13 @@ const routes = [
     path: '/detained-vehicles/hangtags',
     name: 'HangtagBoard',
     component: () => import('../views/detain/HangtagBoard.vue'),
-    meta: { permissions: ['detain:print'] }
+    meta: { permissions: ['hangtag:manage'] }
   },
   {
     path: '/detained-vehicles/:id/hangtag',
     name: 'HangtagPrint',
     component: () => import('../views/detain/HangtagPrint.vue'),
-    meta: { permissions: ['detain:print'] }
+    meta: { permissionsAny: ['detain:print', 'hangtag:manage'] }
   },
   {
     path: '/schedules',
@@ -142,6 +143,15 @@ router.beforeEach(async (to, from, next) => {
     } catch (e) {
       // 同步失败时沿用本地缓存，避免阻塞导航
     }
+  }
+  if (to.path === '/' && isHangtagOnlyAccount(store.permissions)) {
+    next(HANGTAG_HOME_PATH)
+    return
+  }
+  if (to.meta.permissionsAny) {
+    const ok = to.meta.permissionsAny.some((p) => store.hasPermission(p))
+    ok ? next() : next('/403')
+    return
   }
   if (to.meta.permissions) {
     const ok = to.meta.permissions.every((p) => store.hasPermission(p))

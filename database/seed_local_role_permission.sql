@@ -62,6 +62,7 @@ INSERT INTO `permission` (`id`, `permission_name`, `permission_code`, `permissio
 (51, '扣留清理', 'detain:clear', 'BUTTON', 46, 5),
 (52, '吊牌打印', 'detain:print', 'BUTTON', 46, 6),
 (80, '扣留删除', 'detain:delete', 'BUTTON', 46, 7),
+(81, '入库吊牌', 'hangtag:manage', 'MODULE', 0, 17),
 (53, '施救员移动端', 'mobile:rescuer', 'MODULE', 0, 12),
 (54, '施救资料', 'rescuer:profile', 'BUTTON', 53, 1),
 (55, '扫码绑车', 'rescuer:bind-vehicle', 'BUTTON', 53, 2),
@@ -96,7 +97,7 @@ SELECT 5, id FROM `permission` WHERE id BETWEEN 1 AND 15
    OR id IN (16, 17, 19)
    OR id BETWEEN 20 AND 66
    OR id IN (68, 69, 70, 71)
-   OR id BETWEEN 72 AND 80;
+   OR id BETWEEN 72 AND 81;
 
 -- DISPATCHER: user:query（排班选人）+ 派单 + 车辆 + 片区 + 排班（无 user:manage 菜单）
 INSERT INTO `role_permission` (`role_id`, `permission_id`)
@@ -113,12 +114,15 @@ SELECT 3, id FROM `permission` WHERE id BETWEEN 53 AND 62 OR id = 67 OR id = 77;
 
 -- PARKING_ADMIN 拥有停车场与扣留车辆管理，含不关联工单的入库
 INSERT INTO `role_permission` (`role_id`, `permission_id`)
-SELECT 4, id FROM `permission` WHERE id = 19 OR id BETWEEN 42 AND 52 OR id = 80;
+SELECT 4, id FROM `permission` WHERE id = 19 OR id BETWEEN 42 AND 52 OR id IN (80, 81);
 
 -- Legacy accounts. Same as migrate_2026-12-17_legacy_accounts.sql
 INSERT INTO `role` (`role_name`, `role_code`, `description`)
 SELECT '金龙管理员', 'YARD_ADMIN', '旧后台管理员：车辆维护、会员、品牌与车型查看' FROM DUAL
 WHERE NOT EXISTS (SELECT 1 FROM `role` WHERE `role_code` = 'YARD_ADMIN');
+INSERT INTO `role` (`role_name`, `role_code`, `description`)
+SELECT '吊牌打印岗', 'HANGTAG_PRINT', '专用打印电脑：仅入库吊牌模块' FROM DUAL
+WHERE NOT EXISTS (SELECT 1 FROM `role` WHERE `role_code` = 'HANGTAG_PRINT');
 INSERT INTO `role` (`role_name`, `role_code`, `description`)
 SELECT '车辆录入', 'MINI_ENTRY', '小程序录入：查询、入库、上传' FROM DUAL
 WHERE NOT EXISTS (SELECT 1 FROM `role` WHERE `role_code` = 'MINI_ENTRY');
@@ -146,7 +150,7 @@ SELECT r.id, p.id
 FROM `role` r
 JOIN `permission` p ON p.permission_code IN (
     'detain:manage', 'detain:query', 'detain:add', 'detain:edit', 'detain:out',
-    'detain:clear', 'detain:delete', 'detain:print', 'parking:query',
+    'detain:clear', 'detain:delete', 'detain:print', 'hangtag:manage', 'parking:query',
     'user:manage', 'user:query', 'user:add', 'user:edit', 'user:delete',
     'dict:manage', 'dict:query', 'dict:add', 'dict:edit', 'dict:delete',
     'vehicle-type:manage', 'vehicle-type:query'
@@ -188,6 +192,15 @@ SELECT r.id, p.id
 FROM `role` r
 JOIN `permission` p ON p.permission_code IN ('detain:manage', 'detain:query', 'parking:query')
 WHERE r.role_code IN ('BRIGADE_1', 'BRIGADE_2', 'BRIGADE_3', 'BRIGADE_ZHI')
+  AND NOT EXISTS (
+      SELECT 1 FROM `role_permission` rp WHERE rp.role_id = r.id AND rp.permission_id = p.id
+  );
+
+INSERT INTO `role_permission` (`role_id`, `permission_id`)
+SELECT r.id, p.id
+FROM `role` r
+JOIN `permission` p ON p.permission_code = 'hangtag:manage'
+WHERE r.role_code = 'HANGTAG_PRINT'
   AND NOT EXISTS (
       SELECT 1 FROM `role_permission` rp WHERE rp.role_id = r.id AND rp.permission_id = p.id
   );
