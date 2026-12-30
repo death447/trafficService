@@ -76,6 +76,7 @@ function onCancel() {
   z-index: 50;
   display: flex;
   align-items: flex-end;
+  touch-action: manipulation;
 }
 .sheet {
   width: 100%;
@@ -92,6 +93,7 @@ function onCancel() {
 .cancel {
   color: #666;
   font-size: 30rpx;
+  touch-action: manipulation;
 }
 .title {
   color: #888;
@@ -100,6 +102,7 @@ function onCancel() {
 .ok {
   color: #2979ff;
   font-size: 30rpx;
+  touch-action: manipulation;
 }
 .draft {
   margin: 12rpx 16rpx 0;
@@ -127,6 +130,7 @@ function onCancel() {
   border-radius: 8rpx;
   font-size: 30rpx;
   color: #222;
+  touch-action: manipulation;
 }
 .key.wide {
   flex: 1.6;

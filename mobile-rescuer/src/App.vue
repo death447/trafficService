@@ -24,6 +24,14 @@ export default {
 </script>
 
 <style>
+html,
+body,
+page,
+uni-page-body,
+* {
+  touch-action: manipulation;
+}
+
 page {
   background-color: #f5f6f8;
   color: #222;
