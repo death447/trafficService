@@ -95,6 +95,11 @@
               :disabled="isEdit"
               placeholder="请填写车牌号码"
             />
+            <view
+              v-if="!isEdit"
+              class="plate-kb"
+              @click="plateKeyboardVisible = true"
+            >车牌键盘</view>
             <text
               v-if="!isEdit && accidentVehicles.length > 1"
               class="link"
@@ -201,15 +206,14 @@
         <view class="field">
           <view class="field-label">现场照片</view>
           <view class="media-grid">
-            <image
+            <MediaThumb
               v-for="(m, i) in damagePhotos"
               :key="(m && m.id) || 'd' + i"
-              class="thumb"
-              :src="mediaUrl(m.filePath)"
-              mode="aspectFill"
-              @click="previewServer(i)"
+              :path="m.filePath"
+              @preview="previewServer(i)"
             />
-            <view class="thumb add" @click="pickScenePhoto">点击上传</view>
+            <view class="thumb add" @click="pickScenePhoto">拍照或相册</view>
+            <view class="thumb add" @click="pickSceneFile">选文件</view>
           </view>
           <view class="hint">现场照片同时用于工单现场采集，入库后将复制为扣车现场照片</view>
         </view>
@@ -255,23 +259,22 @@
         <view class="field">
           <view class="field-label">入场照片</view>
           <view class="media-grid">
-            <image
+            <MediaThumb
               v-for="m in existingParkPhotos"
               :key="'ep' + m.id"
-              class="thumb"
-              :src="mediaUrl(m.filePath)"
-              mode="aspectFill"
-              @click="previewServerList(existingParkPhotos, m.filePath)"
+              :path="m.filePath"
+              @preview="previewServerList(existingParkPhotos, m.filePath)"
             />
-            <image
+            <MediaThumb
               v-for="(p, i) in parkPhotos"
               :key="'p' + i"
-              class="thumb"
-              :src="p"
-              mode="aspectFill"
-              @click="previewLocal(parkPhotos, i)"
+              :path="p.path"
+              :name="p.name"
+              local
+              @preview="previewLocal(parkPhotos, i)"
             />
-            <view class="thumb add" @click="pickParkPhoto">点击上传</view>
+            <view class="thumb add" @click="pickParkPhoto">拍照或相册</view>
+            <view class="thumb add" @click="pickParkFile">选文件</view>
           </view>
         </view>
         <view class="field">
@@ -300,6 +303,7 @@
         <view class="picker-cancel" @click="vehiclePickerVisible = false">取消</view>
       </view>
     </view>
+    <PlateKeyboard v-model="form.plateNo" :visible="plateKeyboardVisible" @close="plateKeyboardVisible = false" />
   </view>
 </template>
 
@@ -323,7 +327,10 @@ import {
 import { getMe } from '../../api/auth'
 import { mediaUrl } from '../../utils/request'
 import { requirePageAccess } from '../../utils/guard.js'
-import { chooseImage } from '../../utils/chooseImage.js'
+import { chooseFiles, choosePhotos } from '../../utils/chooseAttachment.js'
+import { isImageMedia } from '../../utils/mediaKind.js'
+import MediaThumb from '../../components/MediaThumb.vue'
+import PlateKeyboard from '../../components/PlateKeyboard.vue'
 import { getCurrentFix } from '../../utils/locateCurrent.js'
 import { missingCheckinField } from '../../utils/checkinRequired.js'
 
@@ -351,6 +358,7 @@ const detainDepts = ref([])
 const rescueMethods = ref([])
 const damagePhotos = ref([])
 const parkPhotos = ref([])
+const plateKeyboardVisible = ref(false)
 const submitting = ref(false)
 const vehiclePickerVisible = ref(false)
 
@@ -693,22 +701,32 @@ function onAreaChange(e) {
   form.parkingAreaId = area ? String(area.id) : ''
 }
 
+async function uploadSceneItem(item) {
+  if (!item) return
+  try {
+    await uploadMedia(id.value, item, 'DAMAGE', currentAccidentVehicleId())
+    uni.showToast({ title: '上传成功', icon: 'success' })
+    await loadDamage()
+  } catch (e) {
+    uni.showToast({ title: e?.message || '附件上传失败', icon: 'none', duration: 2500 })
+  }
+}
+
 async function pickScenePhoto() {
   try {
-    const paths = await chooseImage({
+    const items = await choosePhotos({
       count: 1,
       sizeType: ['compressed'],
       sourceType: ['camera', 'album']
     })
-    const path = paths?.[0]
-    if (!path) return
-    try {
-      await uploadMedia(id.value, path, 'DAMAGE', currentAccidentVehicleId())
-      uni.showToast({ title: '上传成功', icon: 'success' })
-      await loadDamage()
-    } catch (e) {
-      uni.showToast({ title: e?.message || '照片上传失败', icon: 'none', duration: 2500 })
-    }
+    await uploadSceneItem(items?.[0])
+  } catch (_) {}
+}
+
+async function pickSceneFile() {
+  try {
+    const items = await chooseFiles({ count: 1 })
+    await uploadSceneItem(items?.[0])
   } catch (_) {}
 }
 
@@ -723,28 +741,43 @@ function currentAccidentVehicleId() {
 
 async function pickParkPhoto() {
   try {
-    const paths = await chooseImage({
+    const items = await choosePhotos({
       count: 1,
       sizeType: ['compressed'],
       sourceType: ['camera', 'album']
     })
-    const path = paths?.[0]
-    if (!path) return
-    parkPhotos.value = [...parkPhotos.value, path]
+    if (!items?.[0]) return
+    parkPhotos.value = [...parkPhotos.value, items[0]]
+  } catch (_) {}
+}
+
+async function pickParkFile() {
+  try {
+    const items = await chooseFiles({ count: 1 })
+    if (!items?.[0]) return
+    parkPhotos.value = [...parkPhotos.value, items[0]]
   } catch (_) {}
 }
 
 function previewLocal(list, index) {
-  uni.previewImage({ urls: list, current: list[index] })
+  const urls = list.filter((item) => isImageMedia(item.path, item.name)).map((item) => item.path)
+  const current = list[index]?.path
+  if (!urls.length || !current) return
+  uni.previewImage({ urls, current })
 }
 
 function previewServer(index) {
-  const urls = damagePhotos.value.map((m) => mediaUrl(m.filePath))
-  uni.previewImage({ urls, current: urls[index] })
+  const urls = damagePhotos.value
+    .filter((m) => isImageMedia(m.filePath))
+    .map((m) => mediaUrl(m.filePath))
+  const current = mediaUrl(damagePhotos.value[index]?.filePath)
+  if (!urls.length || !current) return
+  uni.previewImage({ urls, current })
 }
 
 function previewServerList(list, filePath) {
-  const urls = list.map((m) => mediaUrl(m.filePath))
+  const urls = list.filter((m) => isImageMedia(m.filePath)).map((m) => mediaUrl(m.filePath))
+  if (!urls.length) return
   uni.previewImage({ urls, current: mediaUrl(filePath) })
 }
 
@@ -882,9 +915,9 @@ async function onSubmit() {
 /** 上传本次选择的停放照片；个别失败不阻断主流程，但会提示。 */
 async function uploadParkPhotos(detainIdValue) {
   let failed = 0
-  for (const path of parkPhotos.value) {
+  for (const item of parkPhotos.value) {
     try {
-      await uploadDetainPhoto(detainIdValue, path)
+      await uploadDetainPhoto(detainIdValue, item)
     } catch (_) {
       failed += 1
     }
@@ -1111,6 +1144,15 @@ function resetFormFor(vehicle) {
 }
 .loc-input {
   flex: 1;
+}
+.plate-kb {
+  flex: none;
+  color: #2979ff;
+  border: 1px solid #2979ff;
+  border-radius: 8rpx;
+  padding: 12rpx 16rpx;
+  font-size: 26rpx;
+  background: #fff;
 }
 .loc-btn {
   color: #2979ff;

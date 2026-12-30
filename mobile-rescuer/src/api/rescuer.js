@@ -56,12 +56,15 @@ export function listMedia(id) {
   return request({ url: `${PREFIX}/tasks/${id}/media` })
 }
 
-export function uploadMedia(id, filePath, bizType, accidentVehicleId) {
+export function uploadMedia(id, picked, bizType, accidentVehicleId) {
+  const item = typeof picked === 'string' ? { path: picked } : (picked || {})
   const formData = { bizType }
   if (accidentVehicleId != null) formData.accidentVehicleId = accidentVehicleId
   return uploadFile({
     url: `${PREFIX}/tasks/${id}/media`,
-    filePath,
+    filePath: item.path,
+    file: item.file,
+    fileName: item.name,
     name: 'file',
     formData
   })
@@ -132,10 +135,13 @@ export function getTaskEntryNo(id) {
   return request({ url: `${PREFIX}/tasks/${id}/entry-no`, showError: false })
 }
 
-export function uploadDetainPhoto(detainId, filePath) {
+export function uploadDetainPhoto(detainId, picked) {
+  const item = typeof picked === 'string' ? { path: picked } : (picked || {})
   return uploadFile({
     url: `${PREFIX}/detain/${detainId}/media`,
-    filePath,
+    filePath: item.path,
+    file: item.file,
+    fileName: item.name,
     name: 'file',
     formData: { bizType: 'PARK' }
   })

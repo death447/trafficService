@@ -1,6 +1,7 @@
 import { httpErrorMessage } from './httpError.js'
 import { buildMediaUrl } from './mediaUrl.js'
-import { prepareUploadPath } from './heicImage.js'
+import { prepareUploadFile, prepareUploadPath } from './heicImage.js'
+import { attachmentLabel } from './mediaKind.js'
 
 const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:8080/api'
 
@@ -93,9 +94,74 @@ export function request(options = {}) {
   })
 }
 
-export async function uploadFile({ url, filePath, name = 'file', formData = {} }) {
+export function downloadAttachment(urlOrPath, name) {
+  const href = /^https?:\/\//i.test(urlOrPath) || String(urlOrPath || '').startsWith('blob:')
+    ? urlOrPath
+    : mediaUrl(urlOrPath)
+  const label = name || attachmentLabel(urlOrPath)
+  if (typeof document === 'undefined') {
+    uni.showToast({ title: '请在浏览器中下载', icon: 'none' })
+    return
+  }
+  const link = document.createElement('a')
+  link.href = href
+  link.download = label
+  link.target = '_blank'
+  link.rel = 'noopener'
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+}
+
+function parseUploadBody(res, resolve, reject) {
+  if (res.statusCode === 401) {
+    clearAuthAndGoLogin()
+    reject(new Error('未登录或登录已过期'))
+    return
+  }
+  let body = res.data
+  try {
+    body = typeof body === 'string' ? JSON.parse(body) : body
+  } catch (_) {
+    /* keep raw */
+  }
+  if (body && body.code === 200) {
+    resolve(body)
+    return
+  }
+  const msg = (body && body.message) || '上传失败'
+  uni.showToast({ title: msg, icon: 'none' })
+  reject(new Error(msg))
+}
+
+export async function uploadFile({ url, filePath, name = 'file', formData = {}, file, fileName }) {
   const token = uni.getStorageSync('token')
   const fullUrl = url.startsWith('http') ? url : `${getApiBase()}${url.startsWith('/') ? '' : '/'}${url}`
+
+  if (file && typeof FormData !== 'undefined' && typeof fetch === 'function') {
+    let prepared = file
+    try {
+      prepared = await prepareUploadFile(file)
+    } catch (_) {
+      uni.showToast({ title: 'HEIC 照片转换失败', icon: 'none' })
+      throw new Error('HEIC 照片转换失败')
+    }
+    const body = new FormData()
+    Object.keys(formData || {}).forEach((key) => {
+      if (formData[key] != null) body.append(key, formData[key])
+    })
+    body.append(name, prepared, fileName || prepared.name || fileNameFromBlob(prepared))
+    const response = await fetch(fullUrl, {
+      method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body
+    })
+    const text = await response.text()
+    return new Promise((resolve, reject) => {
+      parseUploadBody({ statusCode: response.status, data: text }, resolve, reject)
+    })
+  }
+
   let uploadPath = filePath
   try {
     uploadPath = await prepareUploadPath(filePath)
@@ -113,32 +179,17 @@ export async function uploadFile({ url, filePath, name = 'file', formData = {} }
       header: {
         ...(token ? { Authorization: `Bearer ${token}` } : {})
       },
-      success: (res) => {
-        if (res.statusCode === 401) {
-          clearAuthAndGoLogin()
-          reject(new Error('未登录或登录已过期'))
-          return
-        }
-        let body = res.data
-        try {
-          body = typeof body === 'string' ? JSON.parse(body) : body
-        } catch (_) {
-          /* keep raw */
-        }
-        if (body && body.code === 200) {
-          resolve(body)
-          return
-        }
-        const msg = (body && body.message) || '上传失败'
-        uni.showToast({ title: msg, icon: 'none' })
-        reject(new Error(msg))
-      },
+      success: (res) => parseUploadBody(res, resolve, reject),
       fail: (err) => {
         uni.showToast({ title: '上传失败', icon: 'none' })
         reject(err)
       }
     })
   })
+}
+
+function fileNameFromBlob(file) {
+  return (file && file.name) || 'file'
 }
 
 export default request

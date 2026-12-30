@@ -48,10 +48,13 @@ export function listDetainMedia(id) {
   return request({ url: `/detain/${id}/media` })
 }
 
-export function uploadDetainMedia(id, filePath, bizType) {
+export function uploadDetainMedia(id, picked, bizType) {
+  const item = typeof picked === 'string' ? { path: picked } : (picked || {})
   return uploadFile({
     url: `/detain/${id}/media`,
-    filePath,
+    filePath: item.path,
+    file: item.file,
+    fileName: item.name,
     name: 'file',
     formData: { bizType }
   })

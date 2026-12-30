@@ -43,49 +43,41 @@
     <view class="card">
       <view class="line">现场照片</view>
       <view class="media-grid" v-if="sceneMedias.length">
-        <image
+        <MediaThumb
           v-for="m in sceneMedias"
           :key="m.id"
-          class="thumb"
-          :src="mediaUrl(m.filePath)"
-          mode="aspectFill"
-          @click="preview(sceneMedias, m.filePath)"
+          :path="m.filePath"
+          @preview="preview(sceneMedias, m.filePath)"
         />
       </view>
       <view v-else class="muted">暂无</view>
       <view class="line" style="margin-top: 24rpx">入场照片</view>
       <view class="media-grid" v-if="parkMedias.length">
-        <image
+        <MediaThumb
           v-for="m in parkMedias"
           :key="m.id"
-          class="thumb"
-          :src="mediaUrl(m.filePath)"
-          mode="aspectFill"
-          @click="preview(parkMedias, m.filePath)"
+          :path="m.filePath"
+          @preview="preview(parkMedias, m.filePath)"
         />
       </view>
       <view v-else class="muted">暂无</view>
       <view class="line" style="margin-top: 24rpx">出场照片</view>
       <view class="media-grid" v-if="outMedias.length">
-        <image
+        <MediaThumb
           v-for="m in outMedias"
           :key="m.id"
-          class="thumb"
-          :src="mediaUrl(m.filePath)"
-          mode="aspectFill"
-          @click="preview(outMedias, m.filePath)"
+          :path="m.filePath"
+          @preview="preview(outMedias, m.filePath)"
         />
       </view>
       <view v-else class="muted">暂无</view>
       <view class="line" style="margin-top: 24rpx">清理照片</view>
       <view class="media-grid" v-if="clearMedias.length">
-        <image
+        <MediaThumb
           v-for="m in clearMedias"
           :key="m.id"
-          class="thumb"
-          :src="mediaUrl(m.filePath)"
-          mode="aspectFill"
-          @click="preview(clearMedias, m.filePath)"
+          :path="m.filePath"
+          @preview="preview(clearMedias, m.filePath)"
         />
       </view>
       <view v-else class="muted">暂无</view>
@@ -99,16 +91,17 @@
       <view class="field-label">出场照片 *</view>
       <view class="line">已选 {{ pendingOutPhotos.length }} 张</view>
       <view class="media-grid" v-if="pendingOutPhotos.length">
-        <image
-          v-for="(path, index) in pendingOutPhotos"
-          :key="path + index"
-          class="thumb"
-          :src="path"
-          mode="aspectFill"
-          @click="previewPending(index)"
+        <MediaThumb
+          v-for="(item, index) in pendingOutPhotos"
+          :key="(item.path || '') + index"
+          :path="item.path"
+          :name="item.name"
+          local
+          @preview="previewPending(index)"
         />
       </view>
       <view class="btn-ghost" @click="addPendingOut">拍照或相册</view>
+      <view class="btn-ghost" @click="addPendingOutFile">选文件</view>
     </view>
     <view v-if="canOut" class="btn-danger" :class="{ 'btn-disabled': submitting }" @click="onOut">
       {{ submitting ? '出库中…' : '出库' }}
@@ -121,16 +114,17 @@
       <view class="field-label">清理照片 *</view>
       <view class="line">已选 {{ pendingClearPhotos.length }} 张</view>
       <view class="media-grid" v-if="pendingClearPhotos.length">
-        <image
-          v-for="(path, index) in pendingClearPhotos"
-          :key="path + index"
-          class="thumb"
-          :src="path"
-          mode="aspectFill"
-          @click="previewPendingClear(index)"
+        <MediaThumb
+          v-for="(item, index) in pendingClearPhotos"
+          :key="(item.path || '') + index"
+          :path="item.path"
+          :name="item.name"
+          local
+          @preview="previewPendingClear(index)"
         />
       </view>
       <view class="btn-ghost" @click="addPendingClear">拍照或相册</view>
+      <view class="btn-ghost" @click="addPendingClearFile">选文件</view>
     </view>
     <view v-if="canClear" class="btn-danger" :class="{ 'btn-disabled': submitting }" @click="onClear">
       {{ submitting ? '清理中…' : '清理' }}
@@ -150,7 +144,9 @@ import { computed, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { checkOutDetain, clearDetain, deleteDetain, getDetain, listDetainMedia, uploadDetainMedia } from '../../api/detain'
 import { getMe } from '../../api/auth'
-import { chooseImage } from '../../utils/chooseImage.js'
+import { chooseFiles, choosePhotos } from '../../utils/chooseAttachment.js'
+import { isImageMedia } from '../../utils/mediaKind.js'
+import MediaThumb from '../../components/MediaThumb.vue'
 import { getUserState } from '../../stores/user'
 import { requirePageAccess } from '../../utils/guard.js'
 import { mediaUrl } from '../../utils/request'
@@ -227,16 +223,23 @@ function reasonText(v) {
 }
 
 function preview(list, filePath) {
-  const urls = list.map((m) => mediaUrl(m.filePath))
+  const urls = list.filter((m) => isImageMedia(m.filePath)).map((m) => mediaUrl(m.filePath))
+  if (!urls.length) return
   uni.previewImage({ urls, current: mediaUrl(filePath) })
 }
 
 function previewPending(index) {
-  uni.previewImage({ urls: pendingOutPhotos.value, current: pendingOutPhotos.value[index] })
+  const urls = pendingOutPhotos.value.filter((item) => isImageMedia(item.path, item.name)).map((item) => item.path)
+  const current = pendingOutPhotos.value[index]?.path
+  if (!urls.length || !current) return
+  uni.previewImage({ urls, current })
 }
 
 function previewPendingClear(index) {
-  uni.previewImage({ urls: pendingClearPhotos.value, current: pendingClearPhotos.value[index] })
+  const urls = pendingClearPhotos.value.filter((item) => isImageMedia(item.path, item.name)).map((item) => item.path)
+  const current = pendingClearPhotos.value[index]?.path
+  if (!urls.length || !current) return
+  uni.previewImage({ urls, current })
 }
 
 onLoad((q) => {
@@ -314,8 +317,8 @@ function onOut() {
       if (!r.confirm) return
       submitting.value = true
       try {
-        for (const path of pendingOutPhotos.value) {
-          await uploadDetainMedia(id.value, path, 'OUT')
+        for (const item of pendingOutPhotos.value) {
+          await uploadDetainMedia(id.value, item, 'OUT')
         }
         pendingOutPhotos.value = []
         await checkOutDetain(id.value, { outTime: toApiTime(outTime.value) })
@@ -347,8 +350,8 @@ function onClear() {
       if (!r.confirm) return
       submitting.value = true
       try {
-        for (const path of pendingClearPhotos.value) {
-          await uploadDetainMedia(id.value, path, 'CLEAR')
+        for (const item of pendingClearPhotos.value) {
+          await uploadDetainMedia(id.value, item, 'CLEAR')
         }
         pendingClearPhotos.value = []
         await clearDetain(id.value, { clearedAt: toApiTime(clearTime.value) })
@@ -382,15 +385,29 @@ function onDelete() {
 
 async function addPendingOut() {
   try {
-    const paths = await chooseImage({ count: 3 })
-    pendingOutPhotos.value = pendingOutPhotos.value.concat(paths || [])
+    const items = await choosePhotos({ count: 3 })
+    pendingOutPhotos.value = pendingOutPhotos.value.concat(items || [])
+  } catch (_) {}
+}
+
+async function addPendingOutFile() {
+  try {
+    const items = await chooseFiles({ count: 3 })
+    pendingOutPhotos.value = pendingOutPhotos.value.concat(items || [])
   } catch (_) {}
 }
 
 async function addPendingClear() {
   try {
-    const paths = await chooseImage({ count: 3 })
-    pendingClearPhotos.value = pendingClearPhotos.value.concat(paths || [])
+    const items = await choosePhotos({ count: 3 })
+    pendingClearPhotos.value = pendingClearPhotos.value.concat(items || [])
+  } catch (_) {}
+}
+
+async function addPendingClearFile() {
+  try {
+    const items = await chooseFiles({ count: 3 })
+    pendingClearPhotos.value = pendingClearPhotos.value.concat(items || [])
   } catch (_) {}
 }
 </script>

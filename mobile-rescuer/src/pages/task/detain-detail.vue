@@ -50,51 +50,43 @@
     <view class="card">
       <view class="section-title">现场照片</view>
       <view class="media-grid" v-if="sceneMedias.length">
-        <image
+        <MediaThumb
           v-for="m in sceneMedias"
           :key="'s' + m.id"
-          class="thumb"
-          :src="mediaUrl(m.filePath)"
-          mode="aspectFill"
-          @click="preview(sceneMedias, m.filePath)"
+          :path="m.filePath"
+          @preview="preview(sceneMedias, m.filePath)"
         />
       </view>
       <view v-else class="muted">暂无</view>
 
       <view class="section-title" style="margin-top: 24rpx">入场照片</view>
       <view class="media-grid" v-if="parkMedias.length">
-        <image
+        <MediaThumb
           v-for="m in parkMedias"
           :key="'p' + m.id"
-          class="thumb"
-          :src="mediaUrl(m.filePath)"
-          mode="aspectFill"
-          @click="preview(parkMedias, m.filePath)"
+          :path="m.filePath"
+          @preview="preview(parkMedias, m.filePath)"
         />
       </view>
       <view v-else class="muted">暂无</view>
 
       <view class="section-title" style="margin-top: 24rpx">出场照片</view>
       <view class="media-grid" v-if="outMedias.length">
-        <image
+        <MediaThumb
           v-for="m in outMedias"
           :key="'o' + m.id"
-          class="thumb"
-          :src="mediaUrl(m.filePath)"
-          mode="aspectFill"
-          @click="preview(outMedias, m.filePath)"
+          :path="m.filePath"
+          @preview="preview(outMedias, m.filePath)"
         />
       </view>
       <view v-else class="muted">暂无</view>
       <view class="section-title" style="margin-top: 24rpx">清理照片</view>
       <view class="media-grid" v-if="clearMedias.length">
-        <image
+        <MediaThumb
           v-for="m in clearMedias"
           :key="'c' + m.id"
-          class="thumb"
-          :src="mediaUrl(m.filePath)"
-          mode="aspectFill"
-          @click="preview(clearMedias, m.filePath)"
+          :path="m.filePath"
+          @preview="preview(clearMedias, m.filePath)"
         />
       </view>
       <view v-else class="muted">暂无</view>
@@ -117,6 +109,8 @@ import { computed, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { getDetainDetail, listDetainMedia } from '../../api/rescuer'
 import { mediaUrl } from '../../utils/request'
+import { isImageMedia } from '../../utils/mediaKind.js'
+import MediaThumb from '../../components/MediaThumb.vue'
 import { requirePageAccess } from '../../utils/guard.js'
 
 const detainId = ref(null)
@@ -156,7 +150,8 @@ function reasonText(v) {
 }
 
 function preview(list, filePath) {
-  const urls = list.map((m) => mediaUrl(m.filePath))
+  const urls = list.filter((m) => isImageMedia(m.filePath)).map((m) => mediaUrl(m.filePath))
+  if (!urls.length) return
   uni.previewImage({ urls, current: mediaUrl(filePath) })
 }
 

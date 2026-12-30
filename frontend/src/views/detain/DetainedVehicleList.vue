@@ -318,7 +318,8 @@
           <p>现场照片 {{ sceneFiles.length + mediaOfForm('SCENE').length }} 张</p>
           <div class="media-grid">
             <div v-for="m in mediaOfForm('SCENE')" :key="'s' + m.id" class="thumb-wrap">
-              <img :src="mediaUrl(m.filePath)" alt="现场照片" />
+              <img v-if="isImageMedia(m.filePath)" :src="mediaUrl(m.filePath)" alt="现场照片" />
+              <a v-else class="file-link" :href="mediaUrl(m.filePath)" :download="attachmentLabel(m.filePath)" target="_blank" rel="noopener">{{ attachmentLabel(m.filePath) }}</a>
             </div>
             <div v-for="(item, i) in sceneFiles" :key="'sl' + item.url" class="thumb-wrap">
               <img :src="item.url" alt="现场照片" />
@@ -369,7 +370,8 @@
           <p>入场照片 {{ parkFiles.length + mediaOfForm('PARK').length }} 张</p>
           <div class="media-grid">
             <div v-for="m in mediaOfForm('PARK')" :key="'p' + m.id" class="thumb-wrap">
-              <img :src="mediaUrl(m.filePath)" alt="入场照片" />
+              <img v-if="isImageMedia(m.filePath)" :src="mediaUrl(m.filePath)" alt="入场照片" />
+              <a v-else class="file-link" :href="mediaUrl(m.filePath)" :download="attachmentLabel(m.filePath)" target="_blank" rel="noopener">{{ attachmentLabel(m.filePath) }}</a>
             </div>
             <div v-for="(item, i) in parkFiles" :key="'pl' + item.url" class="thumb-wrap">
               <img :src="item.url" alt="入场照片" />
@@ -429,43 +431,51 @@
         <div class="media-readonly">
           <p>现场照片</p>
           <div class="media-grid">
-            <img
-              v-for="m in mediaOf('SCENE')"
-              :key="m.id"
-              :src="mediaUrl(m.filePath)"
-              alt="现场照片"
-              @click="previewSrc = mediaUrl(m.filePath)"
-            />
+            <template v-for="m in mediaOf('SCENE')" :key="m.id">
+              <img
+                v-if="isImageMedia(m.filePath)"
+                :src="mediaUrl(m.filePath)"
+                alt="现场照片"
+                @click="previewSrc = mediaUrl(m.filePath)"
+              />
+              <a v-else class="file-link" :href="mediaUrl(m.filePath)" :download="attachmentLabel(m.filePath)" target="_blank" rel="noopener">{{ attachmentLabel(m.filePath) }}</a>
+            </template>
           </div>
           <p>入库照片</p>
           <div class="media-grid">
-            <img
-              v-for="m in mediaOf('PARK')"
-              :key="m.id"
-              :src="mediaUrl(m.filePath)"
-              alt="入库照片"
-              @click="previewSrc = mediaUrl(m.filePath)"
-            />
+            <template v-for="m in mediaOf('PARK')" :key="m.id">
+              <img
+                v-if="isImageMedia(m.filePath)"
+                :src="mediaUrl(m.filePath)"
+                alt="入库照片"
+                @click="previewSrc = mediaUrl(m.filePath)"
+              />
+              <a v-else class="file-link" :href="mediaUrl(m.filePath)" :download="attachmentLabel(m.filePath)" target="_blank" rel="noopener">{{ attachmentLabel(m.filePath) }}</a>
+            </template>
           </div>
           <p>出场照片</p>
           <div class="media-grid">
-            <img
-              v-for="m in mediaOf('OUT')"
-              :key="m.id"
-              :src="mediaUrl(m.filePath)"
-              alt="出场照片"
-              @click="previewSrc = mediaUrl(m.filePath)"
-            />
+            <template v-for="m in mediaOf('OUT')" :key="m.id">
+              <img
+                v-if="isImageMedia(m.filePath)"
+                :src="mediaUrl(m.filePath)"
+                alt="出场照片"
+                @click="previewSrc = mediaUrl(m.filePath)"
+              />
+              <a v-else class="file-link" :href="mediaUrl(m.filePath)" :download="attachmentLabel(m.filePath)" target="_blank" rel="noopener">{{ attachmentLabel(m.filePath) }}</a>
+            </template>
           </div>
           <p>清理照片</p>
           <div class="media-grid">
-            <img
-              v-for="m in mediaOf('CLEAR')"
-              :key="m.id"
-              :src="mediaUrl(m.filePath)"
-              alt="清理照片"
-              @click="previewSrc = mediaUrl(m.filePath)"
-            />
+            <template v-for="m in mediaOf('CLEAR')" :key="m.id">
+              <img
+                v-if="isImageMedia(m.filePath)"
+                :src="mediaUrl(m.filePath)"
+                alt="清理照片"
+                @click="previewSrc = mediaUrl(m.filePath)"
+              />
+              <a v-else class="file-link" :href="mediaUrl(m.filePath)" :download="attachmentLabel(m.filePath)" target="_blank" rel="noopener">{{ attachmentLabel(m.filePath) }}</a>
+            </template>
           </div>
           <label class="upload-line">
             补传照片
@@ -551,6 +561,7 @@ import PaginationBar from '../../components/PaginationBar.vue'
 import FilterSelect from '../../components/FilterSelect.vue'
 import FilterDateTime from '../../components/FilterDateTime.vue'
 import { missingCheckinField } from '../../utils/checkinRequired'
+import { attachmentLabel, isImageMedia } from '../../utils/mediaKind'
 import { useUserStore } from '../../stores/user'
 import {
   DETAIN_LIST_COLUMNS,
@@ -1502,6 +1513,23 @@ onMounted(async () => {
   object-fit: cover;
   border-radius: 6px;
   border: 1px solid var(--border-strong);
+}
+
+.file-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 88px;
+  height: 88px;
+  padding: 6px;
+  box-sizing: border-box;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  color: #1d4ed8;
+  font-size: 12px;
+  text-align: center;
+  word-break: break-all;
+  text-decoration: none;
 }
 
 .media-readonly .media-grid img {

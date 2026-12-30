@@ -187,15 +187,17 @@
                   <div v-if="v.medias && v.medias.length" class="span-2">
                     <span class="label">受损照片</span>
                     <div class="photo-grid">
-                      <button
-                        v-for="m in v.medias"
-                        :key="m.id"
-                        type="button"
-                        class="photo-thumb"
-                        @click="previewSrc = mediaUrl(m.filePath)"
-                      >
-                        <img :src="mediaUrl(m.filePath)" :alt="m.filePath || '受损照片'" />
-                      </button>
+                      <template v-for="m in v.medias" :key="m.id">
+                        <button
+                          v-if="isImageMedia(m.filePath)"
+                          type="button"
+                          class="photo-thumb"
+                          @click="previewSrc = mediaUrl(m.filePath)"
+                        >
+                          <img :src="mediaUrl(m.filePath)" :alt="m.filePath || '受损照片'" />
+                        </button>
+                        <a v-else class="file-link" :href="mediaUrl(m.filePath)" :download="attachmentLabel(m.filePath)" target="_blank" rel="noopener">{{ attachmentLabel(m.filePath) }}</a>
+                      </template>
                     </div>
                   </div>
                 </div>
@@ -218,15 +220,17 @@
               <div v-if="damageMedias.length" class="span-2">
                 <span class="label">受损照片</span>
                 <div class="photo-grid">
-                  <button
-                    v-for="m in damageMedias"
-                    :key="m.id"
-                    type="button"
-                    class="photo-thumb"
-                    @click="previewSrc = mediaUrl(m.filePath)"
-                  >
-                    <img :src="mediaUrl(m.filePath)" :alt="m.filePath || '受损照片'" />
-                  </button>
+                      <template v-for="m in damageMedias" :key="m.id">
+                        <button
+                          v-if="isImageMedia(m.filePath)"
+                          type="button"
+                          class="photo-thumb"
+                          @click="previewSrc = mediaUrl(m.filePath)"
+                        >
+                          <img :src="mediaUrl(m.filePath)" :alt="m.filePath || '受损照片'" />
+                        </button>
+                        <a v-else class="file-link" :href="mediaUrl(m.filePath)" :download="attachmentLabel(m.filePath)" target="_blank" rel="noopener">{{ attachmentLabel(m.filePath) }}</a>
+                      </template>
                 </div>
               </div>
             </div>
@@ -234,15 +238,17 @@
             <div v-if="unlinkedDamageMedias.length" class="scene-orphan">
               <span class="label">其他现场照片</span>
               <div class="photo-grid">
-                <button
-                  v-for="m in unlinkedDamageMedias"
-                  :key="'orphan-' + m.id"
-                  type="button"
-                  class="photo-thumb"
-                  @click="previewSrc = mediaUrl(m.filePath)"
-                >
-                  <img :src="mediaUrl(m.filePath)" :alt="m.filePath || '现场照片'" />
-                </button>
+                  <template v-for="m in unlinkedDamageMedias" :key="'orphan-' + m.id">
+                    <button
+                      v-if="isImageMedia(m.filePath)"
+                      type="button"
+                      class="photo-thumb"
+                      @click="previewSrc = mediaUrl(m.filePath)"
+                    >
+                      <img :src="mediaUrl(m.filePath)" :alt="m.filePath || '现场照片'" />
+                    </button>
+                    <a v-else class="file-link" :href="mediaUrl(m.filePath)" :download="attachmentLabel(m.filePath)" target="_blank" rel="noopener">{{ attachmentLabel(m.filePath) }}</a>
+                  </template>
               </div>
             </div>
           </div>
@@ -600,6 +606,7 @@ import {
 import { nearbyVehicles, listVehicles, getVehicle } from '../../api/vehicle'
 import { listEnabledVehicleTypes } from '../../api/vehicleType'
 import { hasAmapKey, loadAmap, createPickerMap, createVehicleMapIcon } from '../../utils/amap'
+import { attachmentLabel, isImageMedia } from '../../utils/mediaKind'
 
 const route = useRoute()
 const id = computed(() => route.params.id)
@@ -1714,6 +1721,23 @@ onBeforeUnmount(() => {
   cursor: pointer;
   display: block;
   line-height: 0;
+}
+
+.file-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 112px;
+  height: 112px;
+  padding: 8px;
+  box-sizing: border-box;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: #1d4ed8;
+  font-size: 12px;
+  text-align: center;
+  word-break: break-all;
+  text-decoration: none;
 }
 
 .photo-thumb:hover {

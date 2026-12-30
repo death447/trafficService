@@ -8,7 +8,10 @@
       </view>
       <view class="field">
         <view class="field-label">车牌号码 *</view>
-        <input class="field-input" v-model="form.plateNo" placeholder="请填写车牌号码" />
+        <view class="plate-row">
+          <input class="field-input plate-input" v-model="form.plateNo" placeholder="请填写车牌号码" />
+          <view class="plate-kb" @click="plateKeyboardVisible = true">车牌键盘</view>
+        </view>
       </view>
       <view class="field">
         <view class="field-label">车辆类型 *</view>
@@ -83,10 +86,11 @@
         <view class="field-label">现场照片 {{ scenePhotos.length }} 张</view>
         <view class="media-grid">
           <view v-for="(p, i) in scenePhotos" :key="'s' + i" class="thumb-wrap">
-            <image class="thumb" :src="p" mode="aspectFill" @click="previewLocal(scenePhotos, i)" />
+            <MediaThumb :path="p.path" :name="p.name" local @preview="previewLocal(scenePhotos, i)" />
             <view class="thumb-del" @click.stop="removePhoto('scene', i)">×</view>
           </view>
           <view class="thumb add" @click="addPhoto('scene')">拍照或相册</view>
+          <view class="thumb add" @click="addFile('scene')">选文件</view>
         </view>
       </view>
       <view class="section">停放信息</view>
@@ -114,10 +118,11 @@
         <view class="field-label">入场照片 {{ parkPhotos.length }} 张</view>
         <view class="media-grid">
           <view v-for="(p, i) in parkPhotos" :key="'p' + i" class="thumb-wrap">
-            <image class="thumb" :src="p" mode="aspectFill" @click="previewLocal(parkPhotos, i)" />
+            <MediaThumb :path="p.path" :name="p.name" local @preview="previewLocal(parkPhotos, i)" />
             <view class="thumb-del" @click.stop="removePhoto('park', i)">×</view>
           </view>
           <view class="thumb add" @click="addPhoto('park')">拍照或相册</view>
+          <view class="thumb add" @click="addFile('park')">选文件</view>
         </view>
       </view>
       <view class="field">
@@ -128,6 +133,7 @@
     <view class="btn-primary" :class="{ 'btn-disabled': submitting }" @click="onSubmit">
       {{ submitting ? '提交中…' : '提交入库' }}
     </view>
+    <PlateKeyboard v-model="form.plateNo" :visible="plateKeyboardVisible" @close="plateKeyboardVisible = false" />
   </view>
 </template>
 
@@ -138,7 +144,10 @@ import { allocateEntryNo, checkInDetain, uploadDetainMedia } from '../../api/det
 import { getMe } from '../../api/auth'
 import { listParkingAreas, listParkings } from '../../api/parking'
 import { listLegacyDetainOptions } from '../../api/rescuer'
-import { chooseImage } from '../../utils/chooseImage.js'
+import { chooseFiles, choosePhotos } from '../../utils/chooseAttachment.js'
+import { isImageMedia } from '../../utils/mediaKind.js'
+import MediaThumb from '../../components/MediaThumb.vue'
+import PlateKeyboard from '../../components/PlateKeyboard.vue'
 import { hasAmapKey, loadAmap } from '../../utils/amap.js'
 import { getCurrentFix } from '../../utils/locateCurrent.js'
 import { missingCheckinField } from '../../utils/checkinRequired.js'
@@ -146,6 +155,7 @@ import { getUserState } from '../../stores/user'
 import { requirePageAccess } from '../../utils/guard.js'
 
 const submitting = ref(false)
+const plateKeyboardVisible = ref(false)
 const locating = ref(false)
 const prepared = ref(false)
 const rescueDate = ref('')
@@ -339,9 +349,17 @@ function onDeptPick(e) {
 
 async function addPhoto(kind) {
   try {
-    const paths = await chooseImage({ count: 3 })
+    const items = await choosePhotos({ count: 3 })
     const target = kind === 'scene' ? scenePhotos : parkPhotos
-    target.value = target.value.concat(paths || [])
+    target.value = target.value.concat(items || [])
+  } catch (_) {}
+}
+
+async function addFile(kind) {
+  try {
+    const items = await chooseFiles({ count: 3 })
+    const target = kind === 'scene' ? scenePhotos : parkPhotos
+    target.value = target.value.concat(items || [])
   } catch (_) {}
 }
 
@@ -351,8 +369,10 @@ function removePhoto(kind, index) {
 }
 
 function previewLocal(list, index) {
-  if (!list.length) return
-  uni.previewImage({ urls: list, current: list[index] })
+  const urls = list.filter((item) => isImageMedia(item.path, item.name)).map((item) => item.path)
+  const current = list[index]?.path
+  if (!urls.length || !current) return
+  uni.previewImage({ urls, current })
 }
 
 async function onSubmit() {
@@ -395,11 +415,11 @@ async function onSubmit() {
     })
     const id = res.data?.id
     if (id) {
-      for (const path of scenePhotos.value) {
-        await uploadDetainMedia(id, path, 'SCENE')
+      for (const item of scenePhotos.value) {
+        await uploadDetainMedia(id, item, 'SCENE')
       }
-      for (const path of parkPhotos.value) {
-        await uploadDetainMedia(id, path, 'PARK')
+      for (const item of parkPhotos.value) {
+        await uploadDetainMedia(id, item, 'PARK')
       }
     }
     uni.showToast({ title: '已入库', icon: 'success' })
@@ -458,10 +478,25 @@ async function onSubmit() {
   background: #eef0f3;
 }
 .time-row,
-.loc-row {
+.loc-row,
+.plate-row {
   display: flex;
   gap: 12rpx;
   align-items: center;
+}
+.plate-input {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+}
+.plate-kb {
+  flex: none;
+  color: #2979ff;
+  border: 1px solid #2979ff;
+  border-radius: 8rpx;
+  padding: 16rpx 18rpx;
+  font-size: 26rpx;
+  background: #fff;
 }
 .time-row picker,
 .loc-row .grow {

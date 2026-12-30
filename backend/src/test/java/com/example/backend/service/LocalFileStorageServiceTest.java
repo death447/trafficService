@@ -70,6 +70,82 @@ class LocalFileStorageServiceTest {
     }
 
     @Test
+    void storeDetainMediaKeepsGif() throws Exception {
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "scene.GIF", "image/gif", new byte[] {'G', 'I', 'F', '8', '9', 'a'});
+
+        String stored = storage.storeDetainMedia(91L, file);
+
+        assertTrue(stored.startsWith("detain/91/"));
+        assertTrue(stored.endsWith(".gif"));
+        assertArrayEquals(new byte[] {'G', 'I', 'F', '8', '9', 'a'}, Files.readAllBytes(tmp.resolve(stored)));
+    }
+
+    @Test
+    void storeDetainMediaKeepsPdf() throws Exception {
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "note.pdf", "application/pdf", new byte[] {'%', 'P', 'D', 'F'});
+
+        String stored = storage.storeDetainMedia(91L, file);
+
+        assertTrue(stored.endsWith(".pdf"));
+        assertArrayEquals(new byte[] {'%', 'P', 'D', 'F'}, Files.readAllBytes(tmp.resolve(stored)));
+    }
+
+    @Test
+    void storeDispatchMediaDetectsJpegWhenNameHasNoExtension() throws Exception {
+        byte[] jpeg = new byte[] {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, 0x01};
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "blob", "application/octet-stream", jpeg);
+
+        String stored = storage.storeDispatchMedia(7L, file);
+
+        assertTrue(stored.startsWith("dispatch/7/"));
+        assertTrue(stored.endsWith(".jpg"));
+        assertArrayEquals(jpeg, Files.readAllBytes(tmp.resolve(stored)));
+    }
+
+    @Test
+    void storeDetainMediaAcceptsFileLargerThanFiveMegabytes() throws Exception {
+        byte[] bytes = new byte[5 * 1024 * 1024 + 1];
+        bytes[0] = '%';
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "clip.pdf", "application/pdf", bytes);
+
+        String stored = storage.storeDetainMedia(91L, file);
+
+        assertTrue(stored.endsWith(".pdf"));
+        assertEquals(bytes.length, Files.size(tmp.resolve(stored)));
+    }
+
+    @Test
+    void storeDetainMediaRejectsOversizeFile() {
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "big.pdf", "application/pdf", new byte[] {1}) {
+            @Override
+            public long getSize() {
+                return 100L * 1024 * 1024 + 1;
+            }
+        };
+
+        RuntimeException ex = assertThrows(RuntimeException.class, () -> storage.storeDetainMedia(91L, file));
+        assertEquals("文件不能超过100MB", ex.getMessage());
+    }
+
+    @Test
+    void copyToDetainMediaCopiesExistingGif() throws Exception {
+        Path src = tmp.resolve("dispatch/7/a.gif");
+        Files.createDirectories(src.getParent());
+        Files.write(src, new byte[] {'G', 'I', 'F'});
+
+        String dest = storage.copyToDetainMedia(88L, "dispatch/7/a.gif");
+
+        assertNotNull(dest);
+        assertTrue(dest.endsWith(".gif"));
+        assertArrayEquals(new byte[] {'G', 'I', 'F'}, Files.readAllBytes(tmp.resolve(dest)));
+    }
+
+    @Test
     void storeDetainMediaConvertsHeicToJpeg() throws Exception {
         byte[] heic = Files.readAllBytes(Path.of("src/test/resources/sample.heic"));
         MockMultipartFile file = new MockMultipartFile(

@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "test:workspace": "node --test src/utils/workspace.test.cjs src/utils/plateOrder.test.cjs src/utils/locate.test.cjs src/utils/mediaUrl.test.cjs src/utils/checkinRequired.test.cjs src/utils/dingtalk/env.test.cjs src/utils/liveCamera.test.cjs src/utils/heicImage.test.cjs src/utils/scanImage.test.cjs cjsNamedExportsToEsm.test.cjs",
+    "test:workspace": "node --test src/utils/workspace.test.cjs src/utils/plateOrder.test.cjs src/utils/locate.test.cjs src/utils/mediaUrl.test.cjs src/utils/mediaKind.test.cjs src/utils/plateKeyboard.test.cjs src/utils/checkinRequired.test.cjs src/utils/dingtalk/env.test.cjs src/utils/liveCamera.test.cjs src/utils/heicImage.test.cjs src/utils/scanImage.test.cjs cjsNamedExportsToEsm.test.cjs",
     "dev:custom": "uni -p",
     "dev:h5": "uni",
     "dev:h5:ssr": "uni --ssr",

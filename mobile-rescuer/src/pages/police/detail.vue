@@ -47,13 +47,11 @@
           <view class="line">车型：{{ v.vehicleType || '-' }}</view>
           <view class="line">受损：{{ v.damageDesc || '-' }}</view>
           <view v-if="v.medias && v.medias.length" class="media-grid">
-            <image
+            <MediaThumb
               v-for="m in v.medias"
               :key="m.id"
-              class="thumb"
-              :src="mediaUrl(m.filePath)"
-              mode="aspectFill"
-              @click="previewMedias(v.medias, m.filePath)"
+              :path="m.filePath"
+              @preview="previewMedias(v.medias, m.filePath)"
             />
           </view>
         </view>
@@ -69,13 +67,11 @@
         <view v-if="!sceneVehicles.length && damageMedias.length" class="media-section">
           <view class="section-title media-title">受损照片</view>
           <view class="media-grid">
-            <image
+            <MediaThumb
               v-for="m in damageMedias"
               :key="m.id"
-              class="thumb"
-              :src="mediaUrl(m.filePath)"
-              mode="aspectFill"
-              @click="previewMedias(damageMedias, m.filePath)"
+              :path="m.filePath"
+              @preview="previewMedias(damageMedias, m.filePath)"
             />
           </view>
         </view>
@@ -83,26 +79,22 @@
           <view class="section-title media-title">其他现场照片</view>
           <view class="line muted">未关联到具体事故车</view>
           <view class="media-grid">
-            <image
+            <MediaThumb
               v-for="m in unlinkedDamageMedias"
               :key="m.id"
-              class="thumb"
-              :src="mediaUrl(m.filePath)"
-              mode="aspectFill"
-              @click="previewMedias(unlinkedDamageMedias, m.filePath)"
+              :path="m.filePath"
+              @preview="previewMedias(unlinkedDamageMedias, m.filePath)"
             />
           </view>
         </view>
         <view v-if="parkMedias.length" class="media-section">
           <view class="section-title media-title">停放照片</view>
           <view class="media-grid">
-            <image
+            <MediaThumb
               v-for="m in parkMedias"
               :key="m.id"
-              class="thumb"
-              :src="mediaUrl(m.filePath)"
-              mode="aspectFill"
-              @click="previewMedias(parkMedias, m.filePath)"
+              :path="m.filePath"
+              @preview="previewMedias(parkMedias, m.filePath)"
             />
           </view>
         </view>
@@ -172,6 +164,8 @@ import { requirePageAccess } from '../../utils/guard.js'
 import { canRatePoliceTask } from '../../utils/workspace.js'
 import { hasAmapKey, loadAmap } from '../../utils/amap.js'
 import { mediaUrl } from '../../utils/request.js'
+import { isImageMedia } from '../../utils/mediaKind.js'
+import MediaThumb from '../../components/MediaThumb.vue'
 
 const id = ref('')
 const order = ref(null)
@@ -236,7 +230,8 @@ const unlinkedDamageMedias = computed(() => {
 })
 
 function previewMedias(list, filePath) {
-  const urls = list.map((m) => mediaUrl(m.filePath))
+  const urls = list.filter((m) => isImageMedia(m.filePath)).map((m) => mediaUrl(m.filePath))
+  if (!urls.length) return
   uni.previewImage({ urls, current: mediaUrl(filePath) })
 }
 

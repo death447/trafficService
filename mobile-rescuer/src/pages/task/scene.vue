@@ -31,16 +31,15 @@
         <view class="field-label">受损照片</view>
         <view class="media-grid" v-if="vehicle.medias.length">
           <view v-for="m in vehicle.medias" :key="m.id" class="thumb-wrap">
-            <image
-              class="thumb"
-              :src="mediaUrl(m.filePath)"
-              mode="aspectFill"
-              @click="preview(vehicle, m.filePath)"
+            <MediaThumb
+              :path="m.filePath"
+              @preview="preview(vehicle, m.filePath)"
             />
             <view class="thumb-del" @click.stop="onDelete(vehicle, m)">×</view>
           </view>
         </view>
         <view class="thumb add" @click="onPick(vehicle)">{{ vehicle.uploading ? '上传中…' : '拍照/选图' }}</view>
+        <view class="thumb add" @click="onPickFile(vehicle)">{{ vehicle.uploading ? '上传中…' : '选文件' }}</view>
       </view>
     </view>
 
@@ -65,7 +64,9 @@ import { getTask, saveScene, listMedia, uploadMedia, deleteMedia } from '../../a
 import { listEnabledVehicleTypes } from '../../api/vehicleType'
 import { mediaUrl } from '../../utils/request'
 import { requirePageAccess } from '../../utils/guard.js'
-import { chooseImage } from '../../utils/chooseImage.js'
+import { chooseFiles, choosePhotos } from '../../utils/chooseAttachment.js'
+import { isImageMedia } from '../../utils/mediaKind.js'
+import MediaThumb from '../../components/MediaThumb.vue'
 
 const id = ref(null)
 const vehicles = ref([])
@@ -148,27 +149,37 @@ async function onSave() {
   } catch (_) {}
 }
 
+async function uploadPicked(vehicle, item) {
+  if (!item || vehicle.uploading) return
+  vehicle.uploading = true
+  try {
+    await uploadMedia(id.value, item, 'DAMAGE', vehicle.accidentVehicleId)
+    uni.showToast({ title: '上传成功', icon: 'success' })
+    await reloadMedias()
+  } catch (e) {
+    uni.showToast({ title: e?.message || '附件上传失败', icon: 'none', duration: 2500 })
+  } finally {
+    vehicle.uploading = false
+  }
+}
+
 async function onPick(vehicle) {
   if (vehicle.uploading) return
   try {
-    const paths = await chooseImage({
+    const items = await choosePhotos({
       count: 1,
       sizeType: ['compressed'],
       sourceType: ['camera', 'album']
     })
-    const path = paths?.[0]
-    if (!path) return
-    vehicle.uploading = true
-    try {
-      await uploadMedia(id.value, path, 'DAMAGE', vehicle.accidentVehicleId)
-      uni.showToast({ title: '上传成功', icon: 'success' })
-      await reloadMedias()
-    } catch (e) {
-      // 上传失败必须提示：静默失败会让这张照片永远不出现，看起来像丢图
-      uni.showToast({ title: e?.message || '照片上传失败', icon: 'none', duration: 2500 })
-    } finally {
-      vehicle.uploading = false
-    }
+    await uploadPicked(vehicle, items?.[0])
+  } catch (_) {}
+}
+
+async function onPickFile(vehicle) {
+  if (vehicle.uploading) return
+  try {
+    const items = await chooseFiles({ count: 1 })
+    await uploadPicked(vehicle, items?.[0])
   } catch (_) {}
 }
 
@@ -185,7 +196,8 @@ async function reloadMedias() {
 }
 
 function preview(vehicle, filePath) {
-  const urls = vehicle.medias.map((m) => mediaUrl(m.filePath))
+  const urls = vehicle.medias.filter((m) => isImageMedia(m.filePath)).map((m) => mediaUrl(m.filePath))
+  if (!urls.length) return
   uni.previewImage({ urls, current: mediaUrl(filePath) })
 }
 
