@@ -26,3 +26,12 @@ export function formatPollCountdown(seconds) {
   if (!seconds) return '正在检查未打印吊牌'
   return `距下次自动打印检查还有 ${seconds} 秒`
 }
+
+export function shouldAutoFinishPrint(printQueueLength) {
+  return Number(printQueueLength) > 0
+}
+
+export function autoPrintFinishHint(markOk, count) {
+  if (markOk) return `已自动打印 ${count} 张吊牌`
+  return '标记已打印失败，这些吊牌仍为未打印'
+}

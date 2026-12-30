@@ -6,7 +6,7 @@
         <p class="subtitle">按旧系统吊牌样式查看全部入库单，打印尺寸约 50mm × 70mm。</p>
         <p class="counts">共 {{ pagination.total }} 张</p>
         <p v-if="autoPrint" class="counts">自动打印已开启，每分钟检查未打印吊牌</p>
-        <p v-if="autoPrint && awaitingConfirm" class="counts countdown">等待确认本次打印结果</p>
+        <p v-if="autoPrint && printQueue.length" class="counts countdown">正在自动打印未打印吊牌</p>
         <p v-else-if="autoPrint" class="counts countdown">{{ formatPollCountdown(countdownSec) }}</p>
         <p v-if="pollHint" class="counts">{{ pollHint }}</p>
       </div>
@@ -16,14 +16,6 @@
           {{ autoPrint ? '关闭自动打印' : '开启自动打印' }}
         </button>
         <button type="button" :disabled="loading || !(printQueue.length || vehicles.length)" @click="onPrint">打印本页</button>
-      </div>
-    </div>
-
-    <div v-if="awaitingConfirm" class="panel confirm-print no-print">
-      <p>本次有 {{ printQueue.length }} 张未打印吊牌。打印完成后请确认，取消打印则保持未打印。</p>
-      <div class="confirm-actions">
-        <button type="button" :disabled="marking" @click="confirmPrinted">已打印完成</button>
-        <button type="button" class="secondary" :disabled="marking" @click="keepUnprinted">未打印</button>
       </div>
     </div>
 
@@ -103,9 +95,11 @@ import HangtagFace from '../../components/HangtagFace.vue'
 import PaginationBar from '../../components/PaginationBar.vue'
 import {
   HANGTAG_POLL_MS,
+  autoPrintFinishHint,
   formatPollCountdown,
   readAutoPrintEnabled,
   remainingPollSeconds,
+  shouldAutoFinishPrint,
   writeAutoPrintEnabled
 } from '../../utils/hangtagAutoPrint'
 
@@ -119,7 +113,6 @@ const pagination = reactive({ page: 1, size: 20, total: 0 })
 const filters = reactive({ plateNo: '', detainNo: '', status: '' })
 const autoPrint = ref(readAutoPrintEnabled())
 const printQueue = ref([])
-const awaitingConfirm = ref(false)
 const marking = ref(false)
 const pollHint = ref('')
 const countdownSec = ref(0)
@@ -160,7 +153,7 @@ async function waitForPrintReady() {
 }
 
 async function pollOnce() {
-  if (polling || awaitingConfirm.value || printQueue.value.length) return
+  if (polling || marking.value || printQueue.value.length) return
   polling = true
   try {
     await loadList(true)
@@ -178,7 +171,7 @@ async function pollOnce() {
     printQueue.value = list
     await waitForPrintReady()
     window.print()
-    awaitingConfirm.value = true
+    await finishAutoPrint()
   } catch (e) {
     error.value = e.response?.data?.message || e.message || '检查未打印吊牌失败'
   } finally {
@@ -197,11 +190,11 @@ function clearPollSchedule() {
 }
 
 function tickCountdown() {
-  if (!autoPrint.value || awaitingConfirm.value || printQueue.value.length || !nextPollAt) return
+  if (!autoPrint.value || marking.value || printQueue.value.length || !nextPollAt) return
   countdownSec.value = remainingPollSeconds(nextPollAt)
   if (countdownSec.value > 0 || polling) return
   pollOnce().finally(() => {
-    if (autoPrint.value && !awaitingConfirm.value && !printQueue.value.length) {
+    if (autoPrint.value && !marking.value && !printQueue.value.length) {
       scheduleNextPoll()
     }
   })
@@ -212,7 +205,7 @@ function toggleAutoPrint() {
   writeAutoPrintEnabled(autoPrint.value)
   if (autoPrint.value) {
     pollOnce().finally(() => {
-      if (autoPrint.value && !awaitingConfirm.value && !printQueue.value.length) {
+      if (autoPrint.value && !marking.value && !printQueue.value.length) {
         scheduleNextPoll()
       }
     })
@@ -222,36 +215,32 @@ function toggleAutoPrint() {
   }
 }
 
-async function confirmPrinted() {
+async function finishAutoPrint() {
+  if (!shouldAutoFinishPrint(printQueue.value.length) || marking.value) return
   const ids = printQueue.value.map((row) => row.id).filter(Boolean)
-  if (!ids.length) {
-    keepUnprinted()
+  const count = ids.length
+  if (!count) {
+    printQueue.value = []
     return
   }
   marking.value = true
   try {
     await markHangtagsPrinted(ids)
     printQueue.value = []
-    awaitingConfirm.value = false
-    pollHint.value = '未打印吊牌已标记完成'
+    pollHint.value = autoPrintFinishHint(true, count)
     await loadList(true)
-    if (autoPrint.value) scheduleNextPoll()
   } catch (e) {
+    printQueue.value = []
+    pollHint.value = autoPrintFinishHint(false, count)
     error.value = e.response?.data?.message || e.message || '标记已打印失败'
   } finally {
     marking.value = false
+    if (autoPrint.value) scheduleNextPoll()
   }
 }
 
-function keepUnprinted() {
-  printQueue.value = []
-  awaitingConfirm.value = false
-  pollHint.value = '本次未确认打印，这些吊牌仍为未打印'
-  if (autoPrint.value) scheduleNextPoll()
-}
-
 function onAfterPrint() {
-  if (printQueue.value.length) awaitingConfirm.value = true
+  if (shouldAutoFinishPrint(printQueue.value.length)) finishAutoPrint()
 }
 
 function onQuery() {
@@ -290,7 +279,7 @@ onMounted(() => {
   loadList()
   if (autoPrint.value) {
     pollOnce().finally(() => {
-      if (autoPrint.value && !awaitingConfirm.value && !printQueue.value.length) {
+      if (autoPrint.value && !marking.value && !printQueue.value.length) {
         scheduleNextPoll()
       }
     })
@@ -346,20 +335,6 @@ onUnmounted(() => {
 
 .filter-actions button {
   height: 36px;
-}
-
-.confirm-print {
-  padding: 0.9rem 1.05rem;
-  margin-bottom: 1rem;
-}
-
-.confirm-print p {
-  margin: 0 0 0.7rem;
-}
-
-.confirm-actions {
-  display: flex;
-  gap: 0.5rem;
 }
 
 .hangtag-grid {

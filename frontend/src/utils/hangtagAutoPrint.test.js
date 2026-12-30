@@ -3,9 +3,11 @@ import assert from 'node:assert/strict'
 import {
   HANGTAG_AUTO_PRINT_KEY,
   HANGTAG_POLL_MS,
+  autoPrintFinishHint,
   formatPollCountdown,
   readAutoPrintEnabled,
   remainingPollSeconds,
+  shouldAutoFinishPrint,
   writeAutoPrintEnabled
 } from './hangtagAutoPrint.js'
 
@@ -35,4 +37,17 @@ test('countdown shows whole seconds until the next poll', () => {
 test('countdown text names the next auto print check', () => {
   assert.equal(formatPollCountdown(45), '距下次自动打印检查还有 45 秒')
   assert.equal(formatPollCountdown(0), '正在检查未打印吊牌')
+})
+
+test('auto print finishes without a confirm step', () => {
+  assert.equal(shouldAutoFinishPrint(2), true)
+  assert.equal(shouldAutoFinishPrint(0), false)
+})
+
+test('successful auto print is marked finished', () => {
+  assert.equal(autoPrintFinishHint(true, 3), '已自动打印 3 张吊牌')
+})
+
+test('failed mark keeps hangtags unprinted', () => {
+  assert.equal(autoPrintFinishHint(false, 3), '标记已打印失败，这些吊牌仍为未打印')
 })
