@@ -16,7 +16,7 @@ class JwtTokenProviderTest {
     void setUp() {
         provider = new JwtTokenProvider();
         ReflectionTestUtils.setField(provider, "secret", "vue-springboot-rbac-jwt-secret-change-me-32bytes");
-        ReflectionTestUtils.setField(provider, "expirationMs", 7200000L);
+        ReflectionTestUtils.setField(provider, "expirationMs", 604800000L);
     }
 
     @Test
