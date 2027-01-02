@@ -1,15 +1,9 @@
-import { chooseImage } from './chooseImage.js'
+import { chooseImagePicks } from './chooseImage.js'
 import { prepareUploadFile } from './heicImage.js'
-
-function fileNameFromPath(path) {
-  const text = String(path || '')
-  const slash = Math.max(text.lastIndexOf('/'), text.lastIndexOf('\\'))
-  return slash >= 0 ? text.slice(slash + 1) : text
-}
+import { pickedAttachment } from './pickedAttachment.js'
 
 export async function choosePhotos(options) {
-  const paths = await chooseImage(options)
-  return (paths || []).map((path) => ({ path, name: fileNameFromPath(path) }))
+  return chooseImagePicks(options)
 }
 
 export function chooseFiles({ count = 1 } = {}) {
@@ -28,11 +22,7 @@ export function chooseFiles({ count = 1 } = {}) {
         for (const file of files) {
           const prepared = await prepareUploadFile(file)
           const named = prepared instanceof File ? prepared : file
-          items.push({
-            path: URL.createObjectURL(named),
-            name: named.name || file.name || '附件',
-            file: named
-          })
+          items.push(pickedAttachment(URL.createObjectURL(named), named))
         }
         resolve(items)
       } catch (err) {
